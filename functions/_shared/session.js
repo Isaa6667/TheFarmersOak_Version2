@@ -75,15 +75,24 @@ export async function requireStaff(request, env) {
 
   const groupId = env.ROBLOX_GROUP_ID || "972666931";
   try {
-    const response = await fetch(`https://groups.roblox.com/v1/groups/${groupId}/users/${session.sub}/role`);
-    if (!response.ok) return { error: "Your Roblox account is not in the staff group", status: 403 };
-    const membership = await response.json();
-    const rank = Number(membership?.role?.rank || 0);
-    if (rank >= 180) return { session, role: "management", rank, groupRole: membership.role.name };
-    if (rank >= 30) return { session, role: "staff", rank, groupRole: membership.role.name };
-  } catch {
-    return { error: "Could not verify your Roblox group rank", status: 503 };
-  }
+    const response = await fetch(`https://groups.roblox.com/v2/users/${encodeURIComponent(session.sub)}/groups/roles`);
+    if (!response.ok) {
+      return { error: `Roblox membership lookup returned ${response.status}`, status: 503, userId: session.sub, groupId };
+    }
 
-  return { error: "A Roblox group rank of 30 or higher is required", status: 403 };
+    const membershipData = await response.json();
+    const membership = (membershipData.data || []).find(item => String(item.group?.id) === groupId);
+    if (!membership?.role) {
+      return { error: "This Roblox account is not in The Farmers Oak Roblox group", status: 403, userId: session.sub, groupId };
+    }
+
+    const rank = Number(membership.role.rank || 0);
+    const groupRole = membership.role.name || "Unknown role";
+    if (rank >= 180) return { session, role: "management", rank, groupRole };
+    if (rank >= 30) return { session, role: "staff", rank, groupRole };
+
+    return { error: `Your Roblox group rank is ${rank} (${groupRole}); rank 30 or higher is required`, status: 403, rank, groupRole, userId: session.sub, groupId };
+  } catch (error) {
+    return { error: "Could not verify your Roblox group rank", status: 503, detail: String(error.message || error), userId: session.sub, groupId };
+  }
 }

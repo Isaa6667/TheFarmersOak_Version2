@@ -16,7 +16,10 @@ export async function onRequest(context) {
       return Response.redirect(login.toString(), 302);
     }
     if (result.status === 403) {
-      return new Response("This Roblox account is below rank 30 or is not in The Farmers Oak Roblox group.", { status: 403 });
+      const detail = result.rank != null
+        ? `Your Roblox rank is ${result.rank} (${result.groupRole || "unknown role"}). Rank 30 or higher is required.`
+        : (result.error || "This Roblox account is not authorised for staff access.");
+      return new Response(detail, { status: 403 });
     }
     return new Response(result.error, { status: result.status || 500 });
   }
