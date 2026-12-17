@@ -25,8 +25,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       footerSlot.innerHTML = footerHTML;
     }
 
-    const currentPage =
-      location.pathname.split("/").pop() || "index.html";
+    // Highlight the current page. Works for both "/menu.html" and "/menu".
+    let currentPage = location.pathname.split("/").pop() || "index.html";
+    if (!currentPage.includes(".")) currentPage += ".html";
 
     document.querySelectorAll("#nav a[data-page]").forEach(link => {
       if (link.dataset.page === currentPage) {
@@ -34,15 +35,42 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     });
 
+    // Mobile menu: open/close, close on link tap, Escape or tapping outside.
     const burger = document.querySelector(".burger");
     const nav = document.getElementById("nav");
 
     if (burger && nav) {
-      burger.addEventListener("click", () => {
-        const isOpen = burger.getAttribute("aria-expanded") === "true";
+      const setNav = open => {
+        nav.classList.toggle("open", open);
+        burger.setAttribute("aria-expanded", String(open));
+        burger.textContent = open ? "Close" : "Menu";
+      };
 
-        burger.setAttribute("aria-expanded", String(!isOpen));
-        nav.classList.toggle("open", !isOpen);
+      burger.addEventListener("click", () => {
+        setNav(!nav.classList.contains("open"));
+      });
+
+      nav.addEventListener("click", event => {
+        if (event.target.closest("a")) setNav(false);
+      });
+
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && nav.classList.contains("open")) {
+          setNav(false);
+          burger.focus();
+        }
+      });
+
+      document.addEventListener("click", event => {
+        if (nav.classList.contains("open") &&
+            !nav.contains(event.target) && !burger.contains(event.target)) {
+          setNav(false);
+        }
+      });
+
+      // Reset the menu if the screen is rotated or resized to desktop width.
+      window.matchMedia("(min-width: 901px)").addEventListener("change", e => {
+        if (e.matches) setNav(false);
       });
     }
 

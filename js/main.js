@@ -1,31 +1,8 @@
 (function () {
   var d = document;
 
-  var yr = d.getElementById('yr');
-  if (yr) yr.textContent = new Date().getFullYear();
-
-  var burger = d.querySelector('.burger');
-  var nav = d.getElementById('nav');
-
-  if (burger && nav) {
-    var setNav = function (open) {
-      nav.classList.toggle('open', open);
-      burger.setAttribute('aria-expanded', open ? 'true' : 'false');
-      burger.textContent = open ? 'Close' : 'Menu';
-    };
-
-    burger.addEventListener('click', function () {
-      setNav(!nav.classList.contains('open'));
-    });
-
-    nav.addEventListener('click', function (e) {
-      if (e.target.closest('a')) setNav(false);
-    });
-
-    d.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') setNav(false);
-    });
-  }
+  // The header, mobile menu and footer year are handled in components.js,
+  // because the header is loaded after this script runs.
 
   var hero = d.querySelector('.hero');
 
@@ -94,6 +71,22 @@
     hero.addEventListener('mouseleave', play);
     hero.addEventListener('focusin', stop);
     hero.addEventListener('focusout', play);
+
+    // Swipe left/right to change slides on phones.
+    var touchX = null;
+
+    hero.addEventListener('touchstart', function (e) {
+      touchX = e.touches[0].clientX;
+      stop();
+    }, { passive: true });
+
+    hero.addEventListener('touchend', function (e) {
+      if (touchX === null) return;
+      var dx = e.changedTouches[0].clientX - touchX;
+      touchX = null;
+      if (Math.abs(dx) > 50) show(dx < 0 ? cur + 1 : cur - 1);
+      play();
+    }, { passive: true });
 
     play();
   }
