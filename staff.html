@@ -1,20 +1,246 @@
 <!DOCTYPE html>
-<html lang="en-GB"><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Staff Portal | The Farmers Oak</title><meta name="theme-color" content="#294333"><meta name="robots" content="noindex">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/portal.css">
-</head><body><a class="skip" href="#main">Skip to content</a>
-<main id="main" class="portal-shell">
-<aside class="portal-sidebar">
-<a class="portal-brand" href="/index.html"><img src="/images/logo.png" alt="" width="42" height="42"><span>The Farmers Oak</span></a>
-<nav class="portal-nav" aria-label="Staff portal"><button class="portal-nav-item active" type="button" data-view="overview">Overview</button><button class="portal-nav-item" type="button" data-view="applications">Applications</button><button class="portal-nav-item" type="button" data-view="activity">Activity</button><button class="portal-nav-item" type="button" data-view="hr">HR</button></nav>
-<form action="/api/staff/logout" method="post"><button class="portal-nav-item" type="submit">Sign out</button></form>
-</aside>
-<section class="portal-workspace"><header class="portal-topbar"><button class="portal-menu" type="button" aria-expanded="false" aria-controls="portal-sidebar">Menu</button><div><p class="portal-eyebrow">Staff portal</p><h1 id="portal-title">Overview</h1></div><div class="portal-user" id="portal-user"><span>Checking Roblox login...</span></div></header>
-<div id="portal-login" class="portal-panel" hidden><h2>Roblox staff login</h2><p>Sign in with Roblox to access the staff portal.</p><a class="btn" href="/api/auth/roblox/login">Sign in with Roblox</a></div>
-<div id="portal-content" hidden>
-<section class="portal-view active" data-view="overview"><div class="portal-grid"><article class="portal-card"><span>Applications</span><strong id="application-count">-</strong></article><article class="portal-card"><span>Pending review</span><strong id="pending-count">-</strong></article><article class="portal-card"><span>Activity service</span><strong id="activity-status">-</strong></article></div><article class="portal-panel"><h2>Management overview</h2><p id="overview-status">Loading portal data...</p></article></section>
-<section class="portal-view" data-view="applications"><article class="portal-panel"><div class="portal-panel-heading"><h2>Applications</h2><span id="application-status">Loading...</span></div><div id="application-list" class="portal-list"></div></article></section>
-<section class="portal-view" data-view="activity"><article class="portal-panel"><h2>Staff activity</h2><div id="activity-list" class="portal-list"></div></article></section>
-<section class="portal-view" data-view="hr"><article class="portal-panel"><h2>HR records</h2><div id="hr-list" class="portal-list"></div></article></section>
-</div></section></main><script src="/js/portal.js"></script></body></html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff Portal | The Farmers Oak</title>
+<meta name="theme-color" content="#23422f">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/portal.css">
+</head>
+<body class="portal-body">
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="portal-shell">
+  <aside class="portal-sidebar" id="portal-sidebar">
+    <a class="portal-brand" href="/index.html">
+      <img src="/images/logo.png" alt="" width="44" height="44">
+      <span>The Farmers Oak<small>Staff portal</small></span>
+    </a>
+
+    <nav class="portal-nav" aria-label="Staff portal">
+      <p class="portal-nav-label">Workspace</p>
+      <a class="portal-nav-item" href="#overview" data-view="overview">Overview</a>
+      <a class="portal-nav-item" href="#directory" data-view="directory">Staff directory</a>
+      <a class="portal-nav-item" href="#departments" data-view="departments">Departments</a>
+
+      <p class="portal-nav-label">Recruitment</p>
+      <a class="portal-nav-item" href="#applications" data-view="applications">Applications <span class="portal-nav-count" id="nav-pending" hidden></span></a>
+
+      <p class="portal-nav-label">You</p>
+      <a class="portal-nav-item" href="#record" data-view="record">My record</a>
+      <a class="portal-nav-item" href="#activity" data-view="activity">Activity</a>
+
+      <p class="portal-nav-label" data-management hidden>Management</p>
+      <a class="portal-nav-item" href="#audit" data-view="audit" data-management hidden>Audit log</a>
+    </nav>
+
+    <div class="portal-sidebar-foot">
+      <a href="/index.html">&larr; Back to the website</a>
+      <form action="/api/staff/logout" method="post"><button class="portal-signout" type="submit">Sign out</button></form>
+    </div>
+  </aside>
+  <div class="portal-scrim" hidden></div>
+
+  <main id="main" class="portal-workspace">
+    <header class="portal-topbar">
+      <button class="portal-menu" type="button" aria-expanded="false" aria-controls="portal-sidebar">Menu</button>
+      <div class="portal-heading">
+        <p class="portal-eyebrow" id="portal-eyebrow">Staff portal</p>
+        <h1 id="portal-title">Overview</h1>
+      </div>
+      <div class="portal-user" id="portal-user"><span>Checking Roblox login&hellip;</span></div>
+    </header>
+
+    <div id="portal-login" class="portal-gate" hidden>
+      <div class="portal-gate-card">
+        <img src="/images/logo.png" alt="" width="72" height="72">
+        <h2>Staff sign in</h2>
+        <p id="portal-login-message">Sign in with the Roblox account that holds your rank in The Farmers Oak group.</p>
+        <a class="btn" href="/api/auth/roblox/login">Sign in with Roblox</a>
+      </div>
+    </div>
+
+    <div id="portal-content" class="portal-content" hidden>
+
+      <!-- Overview -->
+      <section class="portal-view" data-view="overview" aria-labelledby="portal-title">
+        <div class="portal-welcome">
+          <div>
+            <p class="portal-welcome-eyebrow" id="welcome-date"></p>
+            <h2 id="welcome-title">Welcome back</h2>
+            <p id="welcome-sub">Here is what is happening across the team.</p>
+          </div>
+          <div class="portal-welcome-actions">
+            <a class="btn" href="#directory">Open directory</a>
+            <a class="btn ghost" href="#applications">Review applications</a>
+          </div>
+        </div>
+
+        <div class="portal-stats">
+          <article class="portal-stat"><span>Staff on roster</span><strong id="stat-total">&ndash;</strong><small id="stat-total-sub">&nbsp;</small></article>
+          <article class="portal-stat"><span>Active now</span><strong id="stat-active">&ndash;</strong><small id="stat-active-sub">&nbsp;</small></article>
+          <article class="portal-stat"><span>On leave or suspended</span><strong id="stat-away">&ndash;</strong><small id="stat-away-sub">&nbsp;</small></article>
+          <article class="portal-stat"><span>Pending applications</span><strong id="stat-pending">&ndash;</strong><small id="stat-pending-sub">&nbsp;</small></article>
+        </div>
+
+        <div class="portal-columns">
+          <article class="portal-panel">
+            <div class="portal-panel-heading"><h2>Departments</h2><a href="#departments">View all</a></div>
+            <div id="overview-departments" class="portal-bars"></div>
+          </article>
+          <article class="portal-panel" data-management hidden>
+            <div class="portal-panel-heading"><h2>Recent HR actions</h2><a href="#audit">Audit log</a></div>
+            <ol id="overview-actions" class="portal-feed"></ol>
+          </article>
+          <article class="portal-panel" data-staff-only>
+            <div class="portal-panel-heading"><h2>Your record</h2><a href="#record">Open</a></div>
+            <div id="overview-record"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Directory -->
+      <section class="portal-view" data-view="directory">
+        <div class="portal-toolbar">
+          <label class="portal-search"><span class="sr">Search staff</span>
+            <input id="directory-search" type="search" placeholder="Search by name, username, position or Discord" autocomplete="off">
+          </label>
+          <label><span class="sr">Department</span><select id="directory-department"><option value="">All departments</option></select></label>
+          <label><span class="sr">Status</span><select id="directory-status">
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="loa">Leave of absence</option>
+            <option value="suspended">Suspended</option>
+            <option value="inactive">Inactive</option>
+            <option value="terminated">Terminated</option>
+          </select></label>
+          <div class="portal-toolbar-actions" data-management hidden>
+            <button class="btn ghost" type="button" id="sync-button">Sync Roblox group</button>
+            <button class="btn" type="button" id="add-member-button">Add staff member</button>
+          </div>
+        </div>
+        <article class="portal-panel portal-panel-flush">
+          <div class="portal-panel-heading portal-panel-pad"><h2>Staff directory</h2><span id="directory-count" class="portal-muted"></span></div>
+          <div class="portal-table-wrap">
+            <table class="portal-table" id="directory-table">
+              <thead><tr>
+                <th scope="col">Staff member</th>
+                <th scope="col">Position</th>
+                <th scope="col">Department</th>
+                <th scope="col">Group rank</th>
+                <th scope="col">Status</th>
+                <th scope="col" data-management hidden>Record</th>
+              </tr></thead>
+              <tbody id="directory-body"></tbody>
+            </table>
+          </div>
+          <p id="directory-empty" class="portal-empty" hidden></p>
+        </article>
+      </section>
+
+      <!-- Departments -->
+      <section class="portal-view" data-view="departments">
+        <div class="portal-toolbar">
+          <p class="portal-muted">Each department groups staff by what they do. Leads are shown on the card.</p>
+          <div class="portal-toolbar-actions" data-management hidden>
+            <button class="btn" type="button" id="add-department-button">New department</button>
+          </div>
+        </div>
+        <div id="department-grid" class="portal-dept-grid"></div>
+      </section>
+
+      <!-- Applications -->
+      <section class="portal-view" data-view="applications">
+        <div class="portal-toolbar">
+          <div class="portal-tabs" role="tablist" aria-label="Filter applications" id="application-filters">
+            <button type="button" role="tab" aria-selected="true" data-filter="pending">Pending</button>
+            <button type="button" role="tab" aria-selected="false" data-filter="accepted">Accepted</button>
+            <button type="button" role="tab" aria-selected="false" data-filter="rejected">Rejected</button>
+            <button type="button" role="tab" aria-selected="false" data-filter="all">All</button>
+          </div>
+          <span id="application-status" class="portal-muted">Loading&hellip;</span>
+        </div>
+        <div id="application-list" class="portal-list"></div>
+      </section>
+
+      <!-- My record -->
+      <section class="portal-view" data-view="record">
+        <div id="record-content"></div>
+      </section>
+
+      <!-- Activity -->
+      <section class="portal-view" data-view="activity">
+        <article class="portal-panel"><div class="portal-panel-heading"><h2>Staff activity</h2><span id="activity-status-label" class="portal-muted"></span></div><div id="activity-list" class="portal-list"></div></article>
+      </section>
+
+      <!-- Audit -->
+      <section class="portal-view" data-view="audit">
+        <article class="portal-panel portal-panel-flush">
+          <div class="portal-panel-heading portal-panel-pad"><h2>Audit log</h2><span class="portal-muted">Every management change, newest first</span></div>
+          <div class="portal-table-wrap"><table class="portal-table"><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead><tbody id="audit-body"></tbody></table></div>
+        </article>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- Staff member side panel -->
+<dialog id="member-drawer" class="portal-drawer" aria-labelledby="drawer-name">
+  <div class="drawer-inner">
+    <header class="drawer-head">
+      <button class="drawer-close" type="button" data-close aria-label="Close">&times;</button>
+      <div id="drawer-head-content"></div>
+      <div class="portal-tabs drawer-tabs" role="tablist" aria-label="Staff record sections">
+        <button type="button" role="tab" aria-selected="true" data-tab="profile">Profile</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="notes" data-management>Notes <span class="tab-count" id="tab-count-notes"></span></button>
+        <button type="button" role="tab" aria-selected="false" data-tab="actions">Actions <span class="tab-count" id="tab-count-actions"></span></button>
+      </div>
+    </header>
+    <div class="drawer-body" id="drawer-body"></div>
+  </div>
+</dialog>
+
+<!-- Add staff member -->
+<dialog id="member-dialog" class="portal-modal" aria-labelledby="member-dialog-title">
+  <form method="dialog" id="member-form" class="portal-form">
+    <h2 id="member-dialog-title">Add staff member</h2>
+    <p class="portal-muted">Enter their Roblox username. Their group rank is looked up automatically.</p>
+    <label>Roblox username<input name="username" required maxlength="20" pattern="[A-Za-z0-9_]{3,20}" autocomplete="off"></label>
+    <div class="portal-form-grid">
+      <label>Department<select name="departmentId" data-department-select></select></label>
+      <label>Position<input name="position" maxlength="60" placeholder="Defaults to their group role"></label>
+      <label>Discord username<input name="discordUsername" maxlength="50"></label>
+      <label>Joined<input name="joinedAt" type="date"></label>
+    </div>
+    <p class="portal-form-error" role="alert" hidden></p>
+    <div class="portal-form-actions"><button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="submit">Add to directory</button></div>
+  </form>
+</dialog>
+
+<!-- Department editor -->
+<dialog id="department-dialog" class="portal-modal" aria-labelledby="department-dialog-title">
+  <form method="dialog" id="department-form" class="portal-form">
+    <h2 id="department-dialog-title">New department</h2>
+    <input type="hidden" name="id">
+    <div class="portal-form-grid">
+      <label>Name<input name="name" required maxlength="50"></label>
+      <label>Colour<input name="color" type="color" value="#23422f"></label>
+    </div>
+    <label>Description<textarea name="description" rows="3" maxlength="300"></textarea></label>
+    <div class="portal-form-grid">
+      <label>Department lead<select name="leadUserId" data-lead-select></select></label>
+      <label>Sort order<input name="sortOrder" type="number" min="0" max="9999" value="0"></label>
+    </div>
+    <p class="portal-form-error" role="alert" hidden></p>
+    <div class="portal-form-actions"><button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="submit">Save department</button></div>
+  </form>
+</dialog>
+
+<div class="portal-toast" id="portal-toast" role="status" aria-live="polite" hidden></div>
+
+<script src="/js/portal.js"></script>
+</body>
+</html>

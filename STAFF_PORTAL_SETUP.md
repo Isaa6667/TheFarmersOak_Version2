@@ -8,7 +8,30 @@
 
 ```powershell
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0001_staff_portal.sql
+npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0002_staff_directory.sql
 ```
+
+Both migrations are safe to re-run. `0002` adds the staff directory, departments (with five starter
+departments), management notes, HR actions and the audit log.
+
+## Staff directory
+
+After applying `0002`, sign in with a management account (rank 180+), open **Staff directory** and press
+**Sync Roblox group**. This imports everyone ranked 30 or above, refreshes their usernames and ranks,
+and flags anyone who has dropped below staff rank (they are never deleted automatically). Run it again
+whenever ranks change. Staff can also be added by Roblox username.
+
+| Feature | Staff (30-179) | Management (180+) |
+| --- | --- | --- |
+| View directory and departments | Yes (terminated staff hidden) | Yes |
+| Edit profiles, departments, leads | No | Yes |
+| Management notes (pin, edit, delete) | Never sees them, even about themselves | Yes |
+| HR actions (promotion, warning, LOA, suspension, termination, ...) | Sees their own under **My record** | Log and revoke for anyone |
+| Audit log | No | Yes |
+
+Leave of absence, suspension, termination and reinstatement actions update the member's status
+automatically. Revoking a leave or suspension returns them to Active. Managers cannot log disciplinary
+actions against themselves. Every management change is written to the audit log.
 
 ## Required secrets
 

@@ -6,6 +6,9 @@ export async function onRequestGet({ request, env }) {
   return json({
     ok: true,
     user: result.session,
-    role: result.role
+    role: result.role,
+    canManage: result.role === "management",
+    rank: result.rank ?? null,
+    groupRole: result.groupRole || (result.role === "management" ? "Management" : "Staff")
   });
 }

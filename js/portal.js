@@ -1,51 +1,1078 @@
-document.addEventListener("DOMContentLoaded", async () => {
-  const login = document.getElementById("portal-login"), content = document.getElementById("portal-content");
-  const user = document.getElementById("portal-user"), title = document.getElementById("portal-title");
-  const navButtons = [...document.querySelectorAll(".portal-nav-item[data-view]")], views = [...document.querySelectorAll(".portal-view")];
-  navButtons.forEach(button => button.addEventListener("click", () => {
-    navButtons.forEach(item => item.classList.toggle("active", item === button));
-    views.forEach(view => view.classList.toggle("active", view.dataset.view === button.dataset.view));
-    title.textContent = button.textContent;
-  }));
-  const menu = document.querySelector(".portal-menu"), sidebar = document.querySelector(".portal-sidebar");
-  menu?.addEventListener("click", () => { const open = sidebar.classList.toggle("open"); menu.setAttribute("aria-expanded", String(open)); });
+(() => {
+  "use strict";
 
-  const sessionResponse = await fetch("/api/staff/me", { headers: { Accept: "application/json" } });
-  if (!sessionResponse.ok) { login.hidden = false; content.hidden = true; user.textContent = "Not signed in"; return; }
-  const session = await sessionResponse.json();
-  login.hidden = true; content.hidden = false;
-  user.innerHTML = session.user.picture ? `<img src="${session.user.picture}" alt=""><strong>${escapeHTML(session.user.name)}</strong>` : `<strong>${escapeHTML(session.user.name)}</strong>`;
-  await loadApplications(); await loadActivity(); await loadHR();
+  /* ------------------------------------------------------------------
+     Constants
+     ------------------------------------------------------------------ */
+  const STATUS_LABELS = {
+    active: "Active",
+    loa: "Leave of absence",
+    suspended: "Suspended",
+    inactive: "Inactive",
+    terminated: "Terminated"
+  };
+
+  // Mirrors ACTION_TYPES in functions/_shared/staff.js
+  const ACTION_TYPES = {
+    promotion: { label: "Promotion", tone: "good", changesRole: true },
+    demotion: { label: "Demotion", tone: "warn", changesRole: true },
+    transfer: { label: "Department transfer", tone: "neutral", changesRole: true },
+    commendation: { label: "Commendation", tone: "good" },
+    training: { label: "Training completed", tone: "good" },
+    verbal_warning: { label: "Verbal warning", tone: "warn" },
+    warning: { label: "Written warning", tone: "bad" },
+    strike: { label: "Strike", tone: "bad" },
+    loa: { label: "Leave of absence", tone: "neutral", hasEnd: true },
+    suspension: { label: "Suspension", tone: "bad", hasEnd: true },
+    reinstatement: { label: "Reinstatement", tone: "good" },
+    termination: { label: "Termination", tone: "bad" },
+    other: { label: "Other", tone: "neutral" }
+  };
+
+  const VIEWS = {
+    overview: ["Staff portal", "Overview"],
+    directory: ["People", "Staff directory"],
+    departments: ["People", "Departments"],
+    applications: ["Recruitment", "Applications"],
+    record: ["You", "My record"],
+    activity: ["You", "Activity"],
+    audit: ["Management", "Audit log"]
+  };
+  const MANAGEMENT_VIEWS = new Set(["audit"]);
+  const MANAGEMENT_RANK = 180;
+
+  const state = {
+    me: null,
+    canManage: false,
+    members: [],
+    departments: [],
+    directoryError: "",
+    applications: null,
+    applicationError: "",
+    appFilter: "pending",
+    member: null,
+    drawerTab: "profile",
+    loaded: new Set()
+  };
+
+  /* ------------------------------------------------------------------
+     Helpers
+     ------------------------------------------------------------------ */
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, char =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+
+  async function api(path, { method = "GET", body } = {}) {
+    const response = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: body ? { "Content-Type": "application/json", Accept: "application/json" } : { Accept: "application/json" },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    let data = {};
+    try { data = await response.json(); } catch { /* non-JSON error page */ }
+    if (!response.ok || data.ok === false) {
+      const error = new Error(data.error || `Request failed (${response.status})`);
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const dateTimeFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  function formatDate(value) {
+    if (!value) return "";
+    const date = new Date(value.length === 10 ? `${value}T12:00:00` : value);
+    return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
+  }
+
+  function formatDateTime(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : dateTimeFormat.format(date);
+  }
+
+  function timeAgo(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    const seconds = Math.round((Date.now() - date.getTime()) / 1000);
+    if (seconds < 60) return "just now";
+    const steps = [[60, "minute"], [24, "hour"], [7, "day"], [4.35, "week"], [12, "month"], [Infinity, "year"]];
+    let amount = seconds / 60;
+    for (const [size, unit] of steps) {
+      if (amount < size) {
+        const whole = Math.floor(amount);
+        return `${whole} ${unit}${whole === 1 ? "" : "s"} ago`;
+      }
+      amount /= size;
+    }
+    return formatDate(value);
+  }
+
+  const today = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  };
+
+  const memberName = member => member?.display_name || member?.roblox_username || "Unknown";
+  const avatar = (member, className = "portal-avatar") =>
+    `<img class="${className}" src="${esc(member.avatar_url || `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(member.roblox_user_id)}&width=150&height=150&format=png`)}" alt="" loading="lazy" width="40" height="40">`;
+  const statusPill = status => `<span class="pill pill-${esc(status)}">${esc(STATUS_LABELS[status] || status)}</span>`;
+  const deptTag = (name, color) => name
+    ? `<span class="dept-tag" style="--dept:${esc(color || "#23422f")}"><i></i>${esc(name)}</span>`
+    : `<span class="portal-muted">Unassigned</span>`;
+  const actionLabel = type => ACTION_TYPES[type]?.label || type;
+
+  let toastTimer;
+  function toast(message, isError = false) {
+    const element = $("#portal-toast");
+    element.textContent = message;
+    element.classList.toggle("error", isError);
+    element.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { element.hidden = true; }, isError ? 6000 : 3500);
+  }
+
+  async function withBusy(button, task) {
+    if (button) button.disabled = true;
+    try { return await task(); }
+    catch (error) { toast(error.message, true); return undefined; }
+    finally { if (button) button.disabled = false; }
+  }
+
+  function departmentOptions(selected, { blank = "No department" } = {}) {
+    return `<option value="">${esc(blank)}</option>` + state.departments.map(department =>
+      `<option value="${esc(department.id)}" ${department.id === selected ? "selected" : ""}>${esc(department.name)}</option>`).join("");
+  }
+
+  /* ------------------------------------------------------------------
+     Navigation
+     ------------------------------------------------------------------ */
+  const sidebar = $("#portal-sidebar");
+  const menuButton = $(".portal-menu");
+  const scrim = $(".portal-scrim");
+
+  function setSidebar(open) {
+    sidebar.classList.toggle("open", open);
+    scrim.hidden = !open;
+    menuButton.setAttribute("aria-expanded", String(open));
+  }
+
+  menuButton.addEventListener("click", () => setSidebar(!sidebar.classList.contains("open")));
+  scrim.addEventListener("click", () => setSidebar(false));
+
+  function currentView() {
+    const name = location.hash.replace("#", "");
+    if (!VIEWS[name]) return "overview";
+    if (MANAGEMENT_VIEWS.has(name) && !state.canManage) return "overview";
+    return name;
+  }
+
+  function showView() {
+    const name = currentView();
+    $$(".portal-view").forEach(view => view.classList.toggle("active", view.dataset.view === name));
+    $$(".portal-nav-item[data-view]").forEach(link => {
+      if (link.dataset.view === name) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    const [eyebrow, title] = VIEWS[name];
+    $("#portal-eyebrow").textContent = eyebrow;
+    $("#portal-title").textContent = title;
+    document.title = `${title} | Staff Portal | The Farmers Oak`;
+    setSidebar(false);
+    loadView(name);
+  }
+
+  window.addEventListener("hashchange", showView);
+
+  function loadView(name) {
+    if (name === "record" && !state.loaded.has("record")) loadRecord();
+    if (name === "activity" && !state.loaded.has("activity")) loadActivity();
+    if (name === "audit") loadAudit();
+  }
+
+  /* ------------------------------------------------------------------
+     Boot
+     ------------------------------------------------------------------ */
+  document.addEventListener("DOMContentLoaded", boot);
+
+  async function boot() {
+    const params = new URLSearchParams(location.search);
+    const loginErrors = {
+      oauth: "Roblox sign-in was cancelled or expired. Please try again.",
+      token: "Roblox did not accept the sign-in. Please try again.",
+      user: "Your Roblox profile could not be read. Please try again.",
+      config: "The staff portal is not fully configured yet. Contact management."
+    };
+
+    try {
+      state.me = await api("/api/staff/me");
+    } catch (error) {
+      $("#portal-login").hidden = false;
+      $("#portal-user").innerHTML = "<span>Not signed in</span>";
+      const message = loginErrors[params.get("error")] || (error.status === 403 ? error.message : "");
+      if (message) $("#portal-login-message").textContent = message;
+      return;
+    }
+
+    state.canManage = Boolean(state.me.canManage);
+    $$("[data-management]").forEach(element => { element.hidden = !state.canManage; });
+    $$("[data-staff-only]").forEach(element => { element.hidden = state.canManage; });
+    renderUser();
+    $("#portal-content").hidden = false;
+    showView();
+
+    await Promise.all([loadDirectory(), loadApplications()]);
+    renderOverview();
+    if (state.canManage) loadRecentActions();
+    if (!state.canManage) loadOverviewRecord();
+  }
+
+  function renderUser() {
+    const user = state.me.user || {};
+    const role = state.me.groupRole || (state.canManage ? "Management" : "Staff");
+    $("#portal-user").innerHTML = `${user.picture ? `<img src="${esc(user.picture)}" alt="">` : ""}
+      <span class="portal-user-text"><strong>${esc(user.name || user.username)}</strong><small>${esc(role)}</small></span>`;
+  }
+
+  /* ------------------------------------------------------------------
+     Directory
+     ------------------------------------------------------------------ */
+  async function loadDirectory() {
+    try {
+      const data = await api("/api/staff/directory");
+      state.members = data.members || [];
+      state.departments = data.departments || [];
+      state.directoryError = "";
+    } catch (error) {
+      state.directoryError = error.message;
+    }
+    const filter = $("#directory-department");
+    const previous = filter.value;
+    filter.innerHTML = departmentOptions("", { blank: "All departments" }) + `<option value="__none">No department</option>`;
+    filter.value = previous;
+    if (filter.value !== previous) filter.value = "";
+    renderDirectory();
+    renderDepartments();
+  }
+
+  async function refreshAll() {
+    await loadDirectory();
+    renderOverview();
+    if (state.canManage) loadRecentActions();
+  }
+
+  function filteredMembers() {
+    const query = $("#directory-search").value.trim().toLowerCase();
+    const department = $("#directory-department").value;
+    const status = $("#directory-status").value;
+    return state.members.filter(member => {
+      if (department === "__none" ? member.department_id : department && member.department_id !== department) return false;
+      if (status && member.status !== status) return false;
+      if (!query) return true;
+      return [member.display_name, member.roblox_username, member.position, member.group_role, member.discord_username, member.department_name]
+        .some(value => String(value || "").toLowerCase().includes(query));
+    });
+  }
+
+  function renderDirectory() {
+    const body = $("#directory-body");
+    const empty = $("#directory-empty");
+    const table = $("#directory-table");
+
+    if (state.directoryError) {
+      body.innerHTML = "";
+      table.hidden = true;
+      empty.hidden = false;
+      empty.textContent = state.directoryError;
+      $("#directory-count").textContent = "";
+      return;
+    }
+
+    const members = filteredMembers();
+    $("#directory-count").textContent = members.length === state.members.length
+      ? `${state.members.length} staff`
+      : `${members.length} of ${state.members.length} shown`;
+
+    if (!members.length) {
+      table.hidden = true;
+      empty.hidden = false;
+      empty.textContent = state.members.length
+        ? "No staff match those filters."
+        : state.canManage
+          ? "No one is in the directory yet. Use “Sync Roblox group” to import everyone ranked 30 or above, or add someone by hand."
+          : "The directory is empty for now.";
+      body.innerHTML = "";
+      return;
+    }
+
+    table.hidden = false;
+    empty.hidden = true;
+    body.innerHTML = members.map(member => {
+      const rank = member.group_rank === 0
+        ? `<span class="rank-low">${esc(member.group_role || "Below staff rank")}</span>`
+        : member.group_role ? `${esc(member.group_role)} <span class="portal-muted">(${esc(member.group_rank)})</span>` : `<span class="portal-muted">Not synced</span>`;
+      const flags = [];
+      if (member.active_warnings) flags.push(`<span class="flag flag-warn">${member.active_warnings} warning${member.active_warnings === 1 ? "" : "s"}</span>`);
+      if (member.note_count) flags.push(`<span class="flag">${member.note_count} note${member.note_count === 1 ? "" : "s"}</span>`);
+      return `<tr data-user="${esc(member.roblox_user_id)}">
+        <td><button type="button" class="member-open" data-open="${esc(member.roblox_user_id)}"><span class="member-cell">${avatar(member)}<span><strong>${esc(memberName(member))}</strong><small>@${esc(member.roblox_username)}</small></span></span></button></td>
+        <td>${member.position ? esc(member.position) : '<span class="portal-muted">&ndash;</span>'}</td>
+        <td>${deptTag(member.department_name, member.department_color)}</td>
+        <td>${rank}</td>
+        <td>${statusPill(member.status)}</td>
+        ${state.canManage ? `<td><div class="record-flags">${flags.join("") || '<span class="portal-muted">&ndash;</span>'}</div></td>` : ""}
+      </tr>`;
+    }).join("");
+  }
+
+  ["input", "change"].forEach(type => {
+    $("#directory-search").addEventListener(type, renderDirectory);
+    $("#directory-department").addEventListener(type, renderDirectory);
+    $("#directory-status").addEventListener(type, renderDirectory);
+  });
+
+  $("#directory-body").addEventListener("click", event => {
+    const row = event.target.closest("tr[data-user]");
+    if (row) openMember(row.dataset.user);
+  });
+
+  // Any [data-open] button elsewhere in the page (feeds, audit log, department leads) opens that member.
+  document.addEventListener("click", event => {
+    const opener = event.target.closest("[data-open]");
+    if (opener && !opener.closest("#directory-body")) openMember(opener.dataset.open);
+  });
+
+  $("#sync-button").addEventListener("click", event => withBusy(event.currentTarget, async () => {
+    event.currentTarget.textContent = "Syncing…";
+    try {
+      const result = await api("/api/staff/sync", { method: "POST", body: {} });
+      toast(result.summary);
+      await refreshAll();
+    } finally {
+      $("#sync-button").textContent = "Sync Roblox group";
+    }
+  }));
+
+  /* Add member dialog */
+  const memberDialog = $("#member-dialog");
+  $("#add-member-button").addEventListener("click", () => {
+    const form = $("#member-form");
+    form.reset();
+    form.joinedAt.value = today();
+    $("[data-department-select]", form).innerHTML = departmentOptions("");
+    $(".portal-form-error", form).hidden = true;
+    memberDialog.showModal();
+    form.username.focus();
+  });
+
+  $("#member-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const error = $(".portal-form-error", form);
+    const submit = $("button[type=submit]", form);
+    const body = Object.fromEntries(new FormData(form));
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      const result = await api("/api/staff/directory", { method: "POST", body });
+      memberDialog.close();
+      toast(`${body.username} added to the directory.`);
+      await refreshAll();
+      openMember(result.userId);
+    } catch (failure) {
+      error.textContent = failure.message;
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  /* ------------------------------------------------------------------
+     Member drawer
+     ------------------------------------------------------------------ */
+  const drawer = $("#member-drawer");
+
+  async function openMember(userId, { tab } = {}) {
+    if (!userId) return;
+    if (!state.canManage && userId !== String(state.me.user.sub)) return;
+    state.drawerTab = tab || (state.member?.userId === userId ? state.drawerTab : "profile");
+    if (!drawer.open) drawer.showModal();
+    if (state.member?.userId !== userId) {
+      $("#drawer-head-content").innerHTML = '<p class="portal-muted" style="color:var(--sage)">Loading staff record…</p>';
+      $("#drawer-body").innerHTML = "";
+    }
+    try {
+      state.member = await api(`/api/staff/member?user=${encodeURIComponent(userId)}`);
+      renderDrawer();
+    } catch (error) {
+      $("#drawer-body").innerHTML = `<p class="portal-form-error">${esc(error.message)}</p>`;
+    }
+  }
+
+  drawer.addEventListener("close", () => { state.member = null; });
+
+  $$(".drawer-tabs [data-tab]").forEach(button => button.addEventListener("click", () => {
+    state.drawerTab = button.dataset.tab;
+    renderDrawer();
+  }));
+
+  function renderDrawer() {
+    const data = state.member;
+    if (!data) return;
+    const profile = data.profile;
+    if (!state.canManage && state.drawerTab === "notes") state.drawerTab = "profile";
+
+    $$(".drawer-tabs [data-tab]").forEach(button => {
+      button.setAttribute("aria-selected", String(button.dataset.tab === state.drawerTab));
+      if (button.dataset.tab === "notes") button.hidden = !state.canManage || !profile;
+    });
+    $("#tab-count-notes").textContent = data.notes.length ? `(${data.notes.length})` : "";
+    $("#tab-count-actions").textContent = data.actions.length ? `(${data.actions.length})` : "";
+
+    if (!profile) {
+      $("#drawer-head-content").innerHTML = `<div class="drawer-identity"><div><h2 id="drawer-name">Not in the directory</h2><p>Roblox user ${esc(data.userId)}</p></div></div>`;
+      $("#drawer-body").innerHTML = '<p class="portal-empty">This account has no directory profile. Management can add it from the Staff directory.</p>';
+      return;
+    }
+
+    $("#drawer-head-content").innerHTML = `<div class="drawer-identity">
+      ${avatar(profile)}
+      <div>
+        <h2 id="drawer-name">${esc(memberName(profile))}</h2>
+        <p>@${esc(profile.roblox_username)}${profile.position ? ` · ${esc(profile.position)}` : ""}</p>
+        ${statusPill(profile.status)}
+      </div>
+    </div>`;
+
+    const body = $("#drawer-body");
+    if (state.drawerTab === "notes") body.innerHTML = renderNotesTab(data);
+    else if (state.drawerTab === "actions") body.innerHTML = renderActionsTab(data);
+    else body.innerHTML = renderProfileTab(data);
+    body.scrollTop = 0;
+    if (state.drawerTab === "actions") syncActionFields();
+  }
+
+  function renderProfileTab({ profile }) {
+    const facts = [
+      ["Department", deptTag(profile.department_name, profile.department_color)],
+      ["Position", esc(profile.position || "–")],
+      ["Roblox group role", profile.group_role ? `${esc(profile.group_role)}${profile.group_rank != null ? ` (rank ${esc(profile.group_rank)})` : ""}` : "Not synced"],
+      ["Status", statusPill(profile.status)],
+      ["Discord", esc(profile.discord_username || "–")],
+      ["Timezone", esc(profile.timezone || "–")],
+      ["Joined", esc(formatDate(profile.joined_at) || "–")],
+      ["Last synced", esc(profile.last_synced_at ? timeAgo(profile.last_synced_at) : "Never")]
+    ];
+    if (state.canManage) facts.splice(5, 0, ["Discord ID", esc(profile.discord_id || "–")]);
+
+    const summary = `<section class="drawer-section">
+      <h3>Summary</h3>
+      <dl class="drawer-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
+      ${profile.bio && !state.canManage ? `<p style="white-space:pre-wrap;margin-top:1rem">${esc(profile.bio)}</p>` : ""}
+      <p style="margin:1rem 0 0"><a href="https://www.roblox.com/users/${encodeURIComponent(profile.roblox_user_id)}/profile" target="_blank" rel="noopener">Open Roblox profile ↗</a></p>
+    </section>`;
+
+    if (!state.canManage) return summary;
+
+    const statusOptions = Object.entries(STATUS_LABELS).map(([value, label]) =>
+      `<option value="${value}" ${profile.status === value ? "selected" : ""}>${label}</option>`).join("");
+
+    return `${summary}
+    <section class="drawer-section">
+      <h3>Edit profile</h3>
+      <form class="portal-form" id="profile-form">
+        <div class="portal-form-grid">
+          <label>Display name<input name="displayName" maxlength="50" value="${esc(profile.display_name || "")}"></label>
+          <label>Position<input name="position" maxlength="60" value="${esc(profile.position || "")}"></label>
+          <label>Department<select name="departmentId">${departmentOptions(profile.department_id)}</select></label>
+          <label>Status<select name="status">${statusOptions}</select></label>
+          <label>Discord username<input name="discordUsername" maxlength="50" value="${esc(profile.discord_username || "")}"></label>
+          <label>Discord ID<input name="discordId" maxlength="20" inputmode="numeric" value="${esc(profile.discord_id || "")}"></label>
+          <label>Timezone<input name="timezone" maxlength="50" placeholder="e.g. GMT, EST" value="${esc(profile.timezone || "")}"></label>
+          <label>Joined<input name="joinedAt" type="date" value="${esc(profile.joined_at || "")}"></label>
+        </div>
+        <label>Bio / responsibilities<textarea name="bio" rows="3" maxlength="1000">${esc(profile.bio || "")}</textarea></label>
+        <p class="portal-muted" style="font-size:.85rem">Status changes made here are not logged as HR actions. Use the Actions tab for leave, suspensions and other formal changes.</p>
+        <div class="portal-form-actions"><button class="btn" type="submit">Save profile</button></div>
+      </form>
+    </section>
+    <section class="drawer-section">
+      <h3>Remove from directory</h3>
+      <div class="danger-zone">
+        <p>Removes ${esc(memberName(profile))} from the directory. Their notes and HR actions are kept and reappear if they are added again. A Roblox sync will re-add them while they hold a staff rank.</p>
+        <button class="btn danger small" type="button" data-remove-member>Remove from directory</button>
+      </div>
+    </section>`;
+  }
+
+  function renderNotesTab({ notes }) {
+    const myId = String(state.me.user.sub);
+    const list = notes.length ? notes.map(note => `
+      <article class="note-card ${note.pinned ? "pinned" : ""}" data-note="${esc(note.id)}">
+        <div class="note-meta">
+          ${note.pinned ? '<span class="note-pin">📌 Pinned</span>' : ""}
+          <span>${esc(note.created_by_name || "Unknown")}</span>
+          <time datetime="${esc(note.created_at)}" title="${esc(formatDateTime(note.created_at))}">${esc(timeAgo(note.created_at))}</time>
+          ${note.updated_at && note.updated_at !== note.created_at ? "<span>· edited</span>" : ""}
+          <span class="spacer"></span>
+          <button type="button" class="link-button" data-pin-note="${note.pinned ? 0 : 1}">${note.pinned ? "Unpin" : "Pin"}</button>
+          ${note.created_by === myId ? '<button type="button" class="link-button" data-edit-note>Edit</button>' : ""}
+          <button type="button" class="link-button danger" data-delete-note>Delete</button>
+        </div>
+        <p data-note-body>${esc(note.body)}</p>
+      </article>`).join("") : '<p class="portal-empty">No notes yet. Notes are visible to management only.</p>';
+
+    return `<section class="drawer-section">
+      <form class="drawer-compose portal-form" id="note-form">
+        <label>New management note<textarea name="body" rows="3" maxlength="4000" required placeholder="Observations, feedback, follow-ups… only management can see notes."></textarea></label>
+        <div class="portal-form-actions">
+          <label class="portal-check"><input type="checkbox" name="pinned"> Pin to top</label>
+          <button class="btn" type="submit">Add note</button>
+        </div>
+      </form>
+    </section>
+    <section class="drawer-section"><h3>Notes</h3>${list}</section>`;
+  }
+
+  function renderTimeline(actions, { allowRevoke }) {
+    if (!actions.length) return '<p class="portal-empty">No HR actions on record.</p>';
+    return `<div class="timeline">${actions.map(action => {
+      const type = ACTION_TYPES[action.action_type] || { label: action.action_type, tone: "neutral" };
+      const revoked = action.status === "revoked";
+      const range = action.expires_at
+        ? `${formatDate(action.effective_at)} – ${formatDate(action.expires_at)}`
+        : formatDate(action.effective_at || action.created_at);
+      return `<article class="timeline-item tone-${type.tone} ${revoked ? "revoked" : ""}" data-action="${esc(action.id)}">
+        <header><strong>${esc(type.label)}</strong><span class="portal-muted">${esc(range)}</span></header>
+        <p>${esc(action.details)}</p>
+        <div class="note-meta">
+          <span>Logged by ${esc(action.created_by_name || "Unknown")} · ${esc(formatDate(action.created_at))}</span>
+          ${revoked ? `<span class="pill pill-revoked">Revoked${action.revoked_by_name ? ` by ${esc(action.revoked_by_name)}` : ""}</span>` : ""}
+          <span class="spacer"></span>
+          ${allowRevoke && !revoked ? '<button type="button" class="link-button danger" data-revoke-action>Revoke</button>' : ""}
+        </div>
+        ${revoked && action.revoke_reason ? `<p class="portal-muted" style="font-size:.88rem">Reason: ${esc(action.revoke_reason)}</p>` : ""}
+      </article>`;
+    }).join("")}</div>`;
+  }
+
+  function renderHrRecords(records) {
+    if (!records?.length) return "";
+    return `<section class="drawer-section"><h3>Earlier HR records</h3>${records.map(record => `
+      <article class="note-card"><div class="note-meta"><strong>${esc(record.record_type)}</strong><span>${esc(formatDate(record.created_at))}</span></div><p>${esc(record.details)}</p></article>`).join("")}</section>`;
+  }
+
+  function renderActionsTab({ profile, actions, hrRecords }) {
+    const isSelf = profile.roblox_user_id === String(state.me.user.sub);
+    const typeOptions = Object.entries(ACTION_TYPES).map(([value, type]) => `<option value="${value}">${esc(type.label)}</option>`).join("");
+    const compose = state.canManage ? `<section class="drawer-section">
+      <form class="drawer-compose portal-form" id="action-form">
+        <div class="portal-form-grid">
+          <label>Action<select name="type" required>${typeOptions}</select></label>
+          <label>Effective from<input name="effectiveAt" type="date" value="${today()}"></label>
+        </div>
+        <div class="portal-form-grid" data-for="end">
+          <label>Ends on<input name="expiresAt" type="date"></label>
+        </div>
+        <div class="portal-form-grid" data-for="role">
+          <label>New position<input name="position" maxlength="60" placeholder="${esc(profile.position || "Leave blank to keep")}"></label>
+          <label>New department<select name="departmentId">${departmentOptions("", { blank: "Keep current" })}</select></label>
+        </div>
+        <label>Reason / details<textarea name="details" rows="3" maxlength="2000" required></textarea></label>
+        ${isSelf ? '<p class="portal-muted" style="font-size:.85rem">You cannot log disciplinary actions against yourself.</p>' : ""}
+        <p class="portal-muted" style="font-size:.85rem" data-status-hint></p>
+        <div class="portal-form-actions"><button class="btn" type="submit">Log action</button></div>
+      </form>
+    </section>` : "";
+
+    return `${compose}<section class="drawer-section"><h3>HR history</h3>${renderTimeline(actions, { allowRevoke: state.canManage })}</section>${renderHrRecords(hrRecords)}`;
+  }
+
+  function syncActionFields() {
+    const form = $("#action-form");
+    if (!form) return;
+    const type = ACTION_TYPES[form.type.value] || {};
+    $("[data-for=end]", form).hidden = !type.hasEnd;
+    $("[data-for=role]", form).hidden = !type.changesRole;
+    const hints = {
+      loa: "Sets their status to Leave of absence. Revoking this action returns them to Active.",
+      suspension: "Sets their status to Suspended. Revoking this action returns them to Active.",
+      termination: "Sets their status to Terminated and hides them from non-management staff.",
+      reinstatement: "Sets their status back to Active."
+    };
+    $("[data-status-hint]", form).textContent = hints[form.type.value] || "";
+  }
+
+  drawer.addEventListener("change", event => {
+    if (event.target.matches("#action-form [name=type]")) syncActionFields();
+  });
+
+  drawer.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.target;
+    const submit = $("button[type=submit]", form);
+    const userId = state.member?.profile?.roblox_user_id;
+    if (!userId) return;
+    const values = Object.fromEntries(new FormData(form));
+
+    await withBusy(submit, async () => {
+      if (form.id === "profile-form") {
+        const result = await api("/api/staff/directory", { method: "PATCH", body: { userId, ...values } });
+        toast(result.changed?.length ? "Profile saved." : "No changes to save.");
+      } else if (form.id === "note-form") {
+        await api("/api/staff/notes", { method: "POST", body: { userId, body: values.body, pinned: Boolean(values.pinned) } });
+        toast("Note added.");
+      } else if (form.id === "action-form") {
+        const type = ACTION_TYPES[values.type] || {};
+        const body = { userId, type: values.type, details: values.details, effectiveAt: values.effectiveAt };
+        if (type.hasEnd && values.expiresAt) body.expiresAt = values.expiresAt;
+        if (type.changesRole) { body.position = values.position; body.departmentId = values.departmentId; }
+        await api("/api/staff/actions", { method: "POST", body });
+        toast(`${type.label || "Action"} logged.`);
+      } else if (form.id === "note-edit-form") {
+        await api("/api/staff/notes", { method: "PATCH", body: { id: form.dataset.note, body: values.body } });
+        toast("Note updated.");
+      } else {
+        return;
+      }
+      await openMember(userId);
+      await refreshAll();
+    });
+  });
+
+  drawer.addEventListener("click", async event => {
+    const button = event.target.closest("button");
+    if (!button) {
+      // Clicking the dimmed backdrop (outside the panel) closes the drawer.
+      if (event.target === drawer) drawer.close();
+      return;
+    }
+    if (button.matches("[data-close]")) { drawer.close(); return; }
+    const userId = state.member?.profile?.roblox_user_id;
+    const noteId = button.closest("[data-note]")?.dataset.note;
+    const actionId = button.closest("[data-action]")?.dataset.action;
+
+    if (button.matches("[data-pin-note]")) {
+      await withBusy(button, async () => {
+        await api("/api/staff/notes", { method: "PATCH", body: { id: noteId, pinned: button.dataset.pinNote === "1" } });
+        await openMember(userId);
+      });
+    } else if (button.matches("[data-edit-note]")) {
+      const card = button.closest("[data-note]");
+      const note = state.member.notes.find(item => item.id === noteId);
+      card.innerHTML = `<form class="portal-form" id="note-edit-form" data-note="${esc(noteId)}">
+        <label><span class="sr">Edit note</span><textarea name="body" rows="4" maxlength="4000" required>${esc(note?.body)}</textarea></label>
+        <div class="portal-form-actions"><button class="btn ghost small" type="button" data-cancel-edit>Cancel</button><button class="btn small" type="submit">Save note</button></div>
+      </form>`;
+      $("textarea", card).focus();
+    } else if (button.matches("[data-cancel-edit]")) {
+      renderDrawer();
+    } else if (button.matches("[data-delete-note]")) {
+      if (!confirm("Delete this note? This cannot be undone.")) return;
+      await withBusy(button, async () => {
+        await api(`/api/staff/notes?id=${encodeURIComponent(noteId)}`, { method: "DELETE" });
+        toast("Note deleted.");
+        await openMember(userId);
+        await refreshAll();
+      });
+    } else if (button.matches("[data-revoke-action]")) {
+      const reason = prompt("Reason for revoking this action (optional):", "");
+      if (reason === null) return;
+      await withBusy(button, async () => {
+        await api("/api/staff/actions", { method: "PATCH", body: { id: actionId, status: "revoked", reason } });
+        toast("Action revoked.");
+        await openMember(userId);
+        await refreshAll();
+      });
+    } else if (button.matches("[data-remove-member]")) {
+      const name = memberName(state.member.profile);
+      if (!confirm(`Remove ${name} from the staff directory?`)) return;
+      await withBusy(button, async () => {
+        await api(`/api/staff/directory?user=${encodeURIComponent(userId)}`, { method: "DELETE" });
+        drawer.close();
+        toast(`${name} removed from the directory.`);
+        await refreshAll();
+      });
+    }
+  });
+
+  /* ------------------------------------------------------------------
+     Departments
+     ------------------------------------------------------------------ */
+  function renderDepartments() {
+    const grid = $("#department-grid");
+    if (state.directoryError) {
+      grid.innerHTML = `<p class="portal-empty">${esc(state.directoryError)}</p>`;
+      return;
+    }
+    const roster = state.members.filter(member => member.status !== "terminated");
+    const cards = state.departments.map(department => {
+      const members = roster.filter(member => member.department_id === department.id);
+      const lead = state.members.find(member => member.roblox_user_id === department.lead_user_id);
+      const faces = members.slice(0, 7).map(member => avatar(member)).join("")
+        + (members.length > 7 ? `<span>+${members.length - 7}</span>` : "");
+      return `<article class="dept-card" style="--dept:${esc(department.color)}" data-department="${esc(department.id)}">
+        <h3>${esc(department.name)}</h3>
+        <p>${esc(department.description || "No description yet.")}</p>
+        ${members.length ? `<div class="dept-avatars">${faces}</div>` : ""}
+        <div class="dept-meta">
+          ${lead ? `<button type="button" class="member-open dept-lead" data-open="${esc(lead.roblox_user_id)}">${avatar(lead)}<span><small class="portal-muted">Lead</small><br><strong>${esc(memberName(lead))}</strong></span></button>` : '<span class="portal-muted">No lead set</span>'}
+          <strong>${members.length} staff</strong>
+        </div>
+        <div class="dept-actions">
+          <button type="button" class="link-button" data-view-department>View staff</button>
+          ${state.canManage ? '<button type="button" class="link-button" data-edit-department>Edit</button><button type="button" class="link-button danger" data-delete-department>Delete</button>' : ""}
+        </div>
+      </article>`;
+    });
+
+    const unassigned = roster.filter(member => !member.department_id).length;
+    if (unassigned) {
+      cards.push(`<article class="dept-card" style="--dept:#c9bea6" data-department="__none">
+        <h3>Unassigned</h3><p>Staff without a department yet.</p>
+        <div class="dept-meta"><span class="portal-muted">Assign from each profile</span><strong>${unassigned} staff</strong></div>
+        <div class="dept-actions"><button type="button" class="link-button" data-view-department>View staff</button></div>
+      </article>`);
+    }
+    grid.innerHTML = cards.join("") || '<p class="portal-empty">No departments yet.</p>';
+  }
+
+  $("#department-grid").addEventListener("click", async event => {
+    const button = event.target.closest("button");
+    const card = event.target.closest("[data-department]");
+    if (!button || !card) return;
+    const id = card.dataset.department;
+    if (button.matches("[data-view-department]")) {
+      $("#directory-department").value = id;
+      $("#directory-search").value = "";
+      $("#directory-status").value = "";
+      renderDirectory();
+      location.hash = "#directory";
+    } else if (button.matches("[data-edit-department]")) {
+      openDepartmentDialog(state.departments.find(department => department.id === id));
+    } else if (button.matches("[data-delete-department]")) {
+      const department = state.departments.find(item => item.id === id);
+      if (!confirm(`Delete the ${department?.name} department? Its staff become unassigned.`)) return;
+      await withBusy(button, async () => {
+        await api(`/api/staff/departments?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+        toast("Department deleted.");
+        await refreshAll();
+      });
+    }
+  });
+
+  const departmentDialog = $("#department-dialog");
+  $("#add-department-button").addEventListener("click", () => openDepartmentDialog(null));
+
+  function openDepartmentDialog(department) {
+    const form = $("#department-form");
+    form.reset();
+    $("#department-dialog-title").textContent = department ? `Edit ${department.name}` : "New department";
+    form.id.value = department?.id || "";
+    form.name.value = department?.name || "";
+    form.color.value = department?.color || "#23422f";
+    form.description.value = department?.description || "";
+    form.sortOrder.value = department?.sort_order ?? (state.departments.length + 1) * 10;
+    const candidates = state.members.filter(member => member.status !== "terminated")
+      .sort((a, b) => memberName(a).localeCompare(memberName(b)));
+    $("[data-lead-select]", form).innerHTML = '<option value="">No lead</option>' + candidates.map(member =>
+      `<option value="${esc(member.roblox_user_id)}" ${member.roblox_user_id === department?.lead_user_id ? "selected" : ""}>${esc(memberName(member))} (@${esc(member.roblox_username)})</option>`).join("");
+    $(".portal-form-error", form).hidden = true;
+    departmentDialog.showModal();
+    form.name.focus();
+  }
+
+  $("#department-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const error = $(".portal-form-error", form);
+    const submit = $("button[type=submit]", form);
+    const values = Object.fromEntries(new FormData(form));
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      await api("/api/staff/departments", { method: values.id ? "PATCH" : "POST", body: values });
+      departmentDialog.close();
+      toast(values.id ? "Department updated." : "Department created.");
+      await refreshAll();
+    } catch (failure) {
+      error.textContent = failure.message;
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  // Shared modal behaviour: [data-close] buttons and clicking outside the box.
+  $$(".portal-modal").forEach(dialog => dialog.addEventListener("click", event => {
+    if (event.target.closest("[data-close]")) { dialog.close(); return; }
+    if (event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (!inside) dialog.close();
+  }));
+
+  /* ------------------------------------------------------------------
+     Applications
+     ------------------------------------------------------------------ */
+  const ANSWER_LABELS = {
+    robloxUsername: "Roblox username", discordUsername: "Discord username", discordId: "Discord ID",
+    applicationType: "Application type", timezone: "Timezone", activityScore: "Activity score",
+    ageConfirmed: "Age confirmed", whyJoin: "Why join", experience: "Experience"
+  };
+  const humanise = key => ANSWER_LABELS[key] || key.replace(/^mg_/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").replace(/^./, char => char.toUpperCase());
 
   async function loadApplications() {
-    const response = await fetch("/api/staff/applications"), data = await response.json();
-    const status = document.getElementById("application-status"), list = document.getElementById("application-list");
-    if (!response.ok) { status.textContent = data.error || "Unavailable"; return; }
-    const applications = data.applications || [];
-    document.getElementById("application-count").textContent = applications.length;
-    document.getElementById("pending-count").textContent = applications.filter(item => item.status === "pending").length;
-    document.getElementById("overview-status").textContent = `${applications.length} applications, ${applications.filter(item => item.status === "pending").length} pending review.`;
-    status.textContent = `${applications.length} total`;
-    list.innerHTML = applications.length ? applications.map(application => {
-      let answers = {}; try { answers = JSON.parse(application.answers || "{}"); } catch {}
-      return `<article class="portal-item" data-id="${escapeHTML(application.id)}"><h3>${escapeHTML(application.roblox_username)} · ${escapeHTML(application.application_type || application.role)}</h3><p><strong>Discord:</strong> ${escapeHTML(application.discord_username)} ${escapeHTML(application.discord_id || "")}</p><p><strong>Timezone:</strong> ${escapeHTML(application.timezone || "Not supplied")}</p><p><strong>Status:</strong> ${escapeHTML(application.status)}</p><p>${escapeHTML(application.motivation)}</p><details><summary>View submitted answers</summary><pre>${escapeHTML(JSON.stringify(answers, null, 2))}</pre></details><div class="portal-actions"><select aria-label="Application status"><option value="pending" ${application.status === "pending" ? "selected" : ""}>Pending</option><option value="accepted" ${application.status === "accepted" ? "selected" : ""}>Accepted</option><option value="rejected" ${application.status === "rejected" ? "selected" : ""}>Rejected</option></select><input aria-label="Review note" maxlength="1000" value="${escapeHTML(application.review_note || "")}" placeholder="Review note"><button type="button">Save</button></div></article>`;
-    }).join("") : '<p>No applications submitted yet.</p>';
-    list.querySelectorAll(".portal-item").forEach(item => item.querySelector("button").addEventListener("click", async () => {
-      const save = await fetch("/api/staff/applications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: item.dataset.id, status: item.querySelector("select").value, note: item.querySelector("input").value }) });
-      if (save.ok) loadApplications();
+    try {
+      const data = await api("/api/staff/applications");
+      state.applications = data.applications || [];
+      state.applicationError = "";
+    } catch (error) {
+      state.applications = null;
+      state.applicationError = error.message;
+    }
+    const pending = (state.applications || []).filter(application => application.status === "pending").length;
+    const badge = $("#nav-pending");
+    badge.textContent = pending;
+    badge.hidden = !pending;
+    renderApplications();
+  }
+
+  function renderApplications() {
+    const list = $("#application-list");
+    const status = $("#application-status");
+    $$("#application-filters [data-filter]").forEach(button =>
+      button.setAttribute("aria-selected", String(button.dataset.filter === state.appFilter)));
+
+    if (!state.applications) {
+      status.textContent = "";
+      list.innerHTML = `<p class="portal-empty">${esc(state.applicationError || "Applications are unavailable.")}</p>`;
+      return;
+    }
+
+    const shown = state.appFilter === "all" ? state.applications : state.applications.filter(application => application.status === state.appFilter);
+    status.textContent = `${shown.length} shown · ${state.applications.length} total`;
+    list.innerHTML = shown.length ? shown.map(application => {
+      let answers = {};
+      try { answers = JSON.parse(application.answers || "{}"); } catch { /* malformed answers */ }
+      const answerList = Object.entries(answers).filter(([, value]) => String(value ?? "").trim())
+        .map(([key, value]) => `<div><strong>${esc(humanise(key))}</strong><p>${esc(value)}</p></div>`).join("");
+      return `<article class="app-card" data-id="${esc(application.id)}" data-status="${esc(application.status)}">
+        <header>
+          <h3>${esc(application.roblox_username)} <span class="portal-muted">· ${esc(application.application_type === "management" ? "Management" : "Trainee")}</span></h3>
+          <span class="pill pill-${esc(application.status)}">${esc(application.status.replace(/^./, char => char.toUpperCase()))}</span>
+        </header>
+        <dl>
+          <div><dt>Discord</dt><dd>${esc(application.discord_username)}${application.discord_id ? ` <span class="portal-muted">(${esc(application.discord_id)})</span>` : ""}</dd></div>
+          <div><dt>Timezone</dt><dd>${esc(application.timezone || "Not supplied")}</dd></div>
+          <div><dt>Activity score</dt><dd>${esc(application.activity_score ?? application.availability ?? "–")}</dd></div>
+          <div><dt>Submitted</dt><dd title="${esc(formatDateTime(application.created_at))}">${esc(timeAgo(application.created_at))}</dd></div>
+        </dl>
+        <blockquote>${esc(application.motivation)}</blockquote>
+        <details><summary>All submitted answers</summary><div class="app-answers">${answerList || "<p>No extra answers.</p>"}</div></details>
+        <form class="app-review">
+          <label>Decision<select name="status">
+            ${["pending", "accepted", "rejected"].map(value => `<option value="${value}" ${application.status === value ? "selected" : ""}>${value[0].toUpperCase() + value.slice(1)}</option>`).join("")}
+          </select></label>
+          <label>Review note<input name="note" maxlength="1000" value="${esc(application.review_note || "")}" placeholder="Visible to staff only"></label>
+          <button class="btn" type="submit">Save</button>
+        </form>
+        ${application.updated_at ? `<p class="portal-muted" style="font-size:.82rem;margin:.5rem 0 0">Last reviewed ${esc(timeAgo(application.updated_at))}</p>` : ""}
+      </article>`;
+    }).join("") : `<p class="portal-empty">No ${state.appFilter === "all" ? "" : `${state.appFilter} `}applications.</p>`;
+  }
+
+  $("#application-filters").addEventListener("click", event => {
+    const button = event.target.closest("[data-filter]");
+    if (!button) return;
+    state.appFilter = button.dataset.filter;
+    renderApplications();
+  });
+
+  $("#application-list").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.target;
+    const id = form.closest("[data-id]").dataset.id;
+    await withBusy($("button", form), async () => {
+      await api("/api/staff/applications", { method: "PATCH", body: { id, status: form.status.value, note: form.note.value } });
+      toast("Application updated.");
+      await loadApplications();
+      renderOverview();
+    });
+  });
+
+  /* ------------------------------------------------------------------
+     Overview
+     ------------------------------------------------------------------ */
+  function renderOverview() {
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+    const name = state.me.user.name || state.me.user.username || "";
+    $("#welcome-title").textContent = `${greeting}, ${name}`;
+    $("#welcome-date").textContent = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+    $("#welcome-sub").textContent = state.canManage
+      ? "You have management access: the directory, notes and HR actions are all editable."
+      : `Signed in as ${state.me.groupRole || "staff"}. Here is what is happening across the team.`;
+
+    const roster = state.members.filter(member => member.status !== "terminated");
+    const active = roster.filter(member => member.status === "active").length;
+    const loa = roster.filter(member => member.status === "loa").length;
+    const suspended = roster.filter(member => member.status === "suspended").length;
+    const management = roster.filter(member => Number(member.group_rank) >= MANAGEMENT_RANK).length;
+
+    const set = (id, value) => { $(id).textContent = value; };
+    if (state.directoryError) {
+      ["#stat-total", "#stat-active", "#stat-away"].forEach(id => set(id, "–"));
+      set("#stat-total-sub", "Directory unavailable");
+    } else {
+      set("#stat-total", roster.length);
+      set("#stat-total-sub", `${management} in management`);
+      set("#stat-active", active);
+      set("#stat-active-sub", roster.length ? `${Math.round((active / roster.length) * 100)}% of the roster` : " ");
+      set("#stat-away", loa + suspended);
+      set("#stat-away-sub", `${loa} on leave · ${suspended} suspended`);
+    }
+    if (state.applications) {
+      set("#stat-pending", state.applications.filter(application => application.status === "pending").length);
+      set("#stat-pending-sub", `${state.applications.length} received in total`);
+    } else {
+      set("#stat-pending", "–");
+      set("#stat-pending-sub", "Unavailable");
+    }
+
+    const bars = $("#overview-departments");
+    if (state.directoryError) {
+      bars.innerHTML = `<p class="portal-muted">${esc(state.directoryError)}</p>`;
+      return;
+    }
+    const rows = state.departments.map(department => ({
+      name: department.name,
+      color: department.color,
+      count: roster.filter(member => member.department_id === department.id).length
     }));
+    const unassigned = roster.filter(member => !member.department_id).length;
+    if (unassigned) rows.push({ name: "Unassigned", color: "#c9bea6", count: unassigned });
+    const max = Math.max(1, ...rows.map(row => row.count));
+    bars.innerHTML = rows.length ? rows.map(row => `<div class="portal-bar-row">
+      <header><span class="dept-tag" style="--dept:${esc(row.color)}"><i></i>${esc(row.name)}</span><strong>${row.count}</strong></header>
+      <div class="portal-bar-track"><span style="--dept:${esc(row.color)};width:${(row.count / max) * 100}%"></span></div>
+    </div>`).join("") : '<p class="portal-muted">No departments yet.</p>';
+  }
+
+  async function loadRecentActions() {
+    const list = $("#overview-actions");
+    try {
+      const { actions } = await api("/api/staff/actions?limit=8");
+      list.innerHTML = actions.length ? actions.map(action => `<li>
+        <time datetime="${esc(action.created_at)}" title="${esc(formatDateTime(action.created_at))}">${esc(timeAgo(action.created_at))}</time>
+        <span><strong>${esc(actionLabel(action.action_type))}</strong> for
+          <button type="button" class="link-button" data-open="${esc(action.roblox_user_id)}">${esc(action.display_name || action.roblox_username || "a removed member")}</button>
+          ${action.status === "revoked" ? '<span class="pill pill-revoked">Revoked</span>' : ""}
+          <br><small>by ${esc(action.created_by_name || "Unknown")}</small></span>
+      </li>`).join("") : '<li><span class="portal-muted">No HR actions logged yet. Open a staff member to log one.</span></li>';
+    } catch (error) {
+      list.innerHTML = `<li><span class="portal-muted">${esc(error.message)}</span></li>`;
+    }
+  }
+
+  async function loadOverviewRecord() {
+    const target = $("#overview-record");
+    try {
+      const data = await api("/api/staff/member?user=me");
+      const profile = data.profile;
+      target.innerHTML = profile ? `<div class="member-cell" style="margin-bottom:.9rem">${avatar(profile)}<span><strong>${esc(memberName(profile))}</strong><small>${esc(profile.position || profile.group_role || "Staff")}</small></span></div>
+        <dl class="drawer-facts">
+          <div><dt>Department</dt><dd>${deptTag(profile.department_name, profile.department_color)}</dd></div>
+          <div><dt>Status</dt><dd>${statusPill(profile.status)}</dd></div>
+          <div><dt>HR actions</dt><dd>${data.actions.filter(action => action.status === "active").length} active</dd></div>
+          <div><dt>Joined</dt><dd>${esc(formatDate(profile.joined_at) || "–")}</dd></div>
+        </dl>` : '<p class="portal-muted">You are not in the staff directory yet. Management can add you with a Roblox sync.</p>';
+    } catch (error) {
+      target.innerHTML = `<p class="portal-muted">${esc(error.message)}</p>`;
+    }
+  }
+
+  /* ------------------------------------------------------------------
+     My record, activity, audit
+     ------------------------------------------------------------------ */
+  async function loadRecord() {
+    const target = $("#record-content");
+    target.innerHTML = '<article class="portal-panel"><p class="portal-muted">Loading your record…</p></article>';
+    try {
+      const data = await api("/api/staff/member?user=me");
+      state.loaded.add("record");
+      const profile = data.profile;
+      const header = profile ? `<article class="portal-panel">
+          <div class="record-hero">${avatar(profile)}<div><h2>${esc(memberName(profile))}</h2><p>@${esc(profile.roblox_username)} · ${esc(profile.position || profile.group_role || "Staff")}</p></div>
+          <span style="margin-left:auto">${statusPill(profile.status)}</span></div>
+          <dl class="drawer-facts" style="margin-top:1.2rem">
+            <div><dt>Department</dt><dd>${deptTag(profile.department_name, profile.department_color)}</dd></div>
+            <div><dt>Roblox group role</dt><dd>${esc(profile.group_role || "Not synced")}</dd></div>
+            <div><dt>Discord</dt><dd>${esc(profile.discord_username || "–")}</dd></div>
+            <div><dt>Joined</dt><dd>${esc(formatDate(profile.joined_at) || "–")}</dd></div>
+          </dl>
+          ${profile.bio ? `<p style="white-space:pre-wrap;margin:1rem 0 0">${esc(profile.bio)}</p>` : ""}
+        </article>`
+        : `<article class="portal-panel"><h2>Not in the directory yet</h2><p class="portal-muted">You have portal access, but management has not added you to the staff directory. A Roblox group sync will add you automatically.</p></article>`;
+      target.innerHTML = `${header}
+        <article class="portal-panel"><div class="portal-panel-heading"><h2>Your HR history</h2><span class="portal-muted">Promotions, training, leave and conduct</span></div>
+          ${renderTimeline(data.actions, { allowRevoke: false })}
+        </article>
+        ${data.hrRecords?.length ? `<article class="portal-panel">${renderHrRecords(data.hrRecords)}</article>` : ""}`;
+    } catch (error) {
+      target.innerHTML = `<article class="portal-panel"><p class="portal-muted">${esc(error.message)}</p></article>`;
+    }
   }
 
   async function loadActivity() {
-    const response = await fetch("/api/staff/activity"), data = await response.json(), list = document.getElementById("activity-list");
-    document.getElementById("activity-status").textContent = data.configured ? "Connected" : "Not configured";
-    list.innerHTML = !data.configured ? '<p>Activity is not connected to the bot yet. Configure BOT_API_BASE and BOT_API_TOKEN.</p>' : Array.isArray(data.records) ? data.records.map(record => `<article class="portal-item"><h3>${escapeHTML(record.name || record.roblox_username || "Staff member")}</h3><pre>${escapeHTML(JSON.stringify(record, null, 2))}</pre></article>`).join("") : '<p>No activity records returned.</p>';
+    const list = $("#activity-list");
+    const label = $("#activity-status-label");
+    list.innerHTML = '<p class="portal-muted">Loading activity…</p>';
+    try {
+      const data = await api("/api/staff/activity");
+      state.loaded.add("activity");
+      label.textContent = data.configured ? "Connected to the bot" : "Not connected";
+      if (!data.configured) {
+        list.innerHTML = '<p class="portal-empty">Activity tracking is not connected to the bot yet. Set BOT_API_BASE and BOT_API_TOKEN in Cloudflare Pages.</p>';
+        return;
+      }
+      const records = Array.isArray(data.records) ? data.records : [];
+      list.innerHTML = records.length ? records.map(record => {
+        const fields = Object.entries(record).filter(([key]) => !["name", "roblox_username"].includes(key));
+        return `<article class="app-card"><header><h3>${esc(record.name || record.roblox_username || "Staff member")}</h3></header>
+          <dl>${fields.map(([key, value]) => `<div><dt>${esc(humanise(key))}</dt><dd>${esc(typeof value === "object" ? JSON.stringify(value) : value)}</dd></div>`).join("")}</dl></article>`;
+      }).join("") : '<p class="portal-empty">No activity records returned.</p>';
+    } catch (error) {
+      label.textContent = "";
+      list.innerHTML = `<p class="portal-empty">${esc(error.message)}</p>`;
+    }
   }
 
-  async function loadHR() {
-    const response = await fetch("/api/staff/hr"), data = await response.json(), list = document.getElementById("hr-list");
-    list.innerHTML = !response.ok ? `<p>${escapeHTML(data.error || "Unavailable")}</p>` : data.records.length ? data.records.map(record => `<article class="portal-item"><h3>${escapeHTML(record.record_type)}</h3><p>${escapeHTML(record.details)}</p><small>${escapeHTML(record.created_at)}</small></article>`).join("") : '<p>No HR records for this account.</p>';
+  async function loadAudit() {
+    const body = $("#audit-body");
+    if (!body.children.length) body.innerHTML = '<tr><td colspan="3" class="portal-muted">Loading…</td></tr>';
+    try {
+      const { entries } = await api("/api/staff/audit?limit=150");
+      body.innerHTML = entries.length ? entries.map(entry => `<tr>
+        <td><time datetime="${esc(entry.created_at)}" title="${esc(formatDateTime(entry.created_at))}">${esc(timeAgo(entry.created_at))}</time></td>
+        <td><strong>${esc(entry.actor_name || entry.actor_id)}</strong></td>
+        <td>${esc(entry.summary || entry.action)}${entry.target_username ? ` <button type="button" class="link-button" data-open="${esc(entry.target_id)}">Open record</button>` : ""}</td>
+      </tr>`).join("") : '<tr><td colspan="3" class="portal-muted">Nothing logged yet.</td></tr>';
+    } catch (error) {
+      body.innerHTML = `<tr><td colspan="3" class="portal-muted">${esc(error.message)}</td></tr>`;
+    }
   }
 
-  function escapeHTML(value) { return String(value || "").replace(/[&<>"']/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[char]); }
-});
+  // Broken Roblox thumbnails fall back to the pub logo.
+  document.addEventListener("error", event => {
+    const image = event.target;
+    if (image instanceof HTMLImageElement && image.classList.contains("portal-avatar") && !image.dataset.fallback) {
+      image.dataset.fallback = "1";
+      image.src = "/images/logo.png";
+    }
+  }, true);
+})();
