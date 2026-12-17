@@ -8,6 +8,8 @@ export const MANAGEMENT_MIN_RANK = 180;
 
 export const STATUSES = ["active", "loa", "suspended", "inactive", "terminated"];
 
+export const NOTE_CATEGORIES = ["general", "disciplinary", "performance", "commendation", "follow_up"];
+
 // status: the profile status the action applies; revoking it returns the member to "active".
 export const ACTION_TYPES = {
   promotion: { label: "Promotion", changesRole: true },
@@ -117,16 +119,17 @@ export function wrap(handler) {
 }
 
 export const avatarUrl = userId =>
-  `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(userId)}&width=150&height=150&format=png`;
+  `/api/avatar?user=${encodeURIComponent(userId)}`;
 
 export const MEMBER_SELECT = `SELECT p.*, d.name AS department_name, d.color AS department_color,
   (SELECT COUNT(*) FROM staff_notes n WHERE n.roblox_user_id = p.roblox_user_id) AS note_count,
+  (SELECT COUNT(*) FROM staff_notes n WHERE n.roblox_user_id = p.roblox_user_id AND n.category = 'disciplinary') AS disciplinary_notes,
   (SELECT COUNT(*) FROM staff_actions a WHERE a.roblox_user_id = p.roblox_user_id AND a.status = 'active'
      AND a.action_type IN ('verbal_warning', 'warning', 'strike')) AS active_warnings,
   (SELECT MAX(a.created_at) FROM staff_actions a WHERE a.roblox_user_id = p.roblox_user_id) AS last_action_at
   FROM staff_profiles p LEFT JOIN departments d ON d.id = p.department_id`;
 
-const PRIVATE_FIELDS = ["note_count", "active_warnings", "last_action_at", "discord_id", "updated_by"];
+const PRIVATE_FIELDS = ["note_count", "disciplinary_notes", "active_warnings", "last_action_at", "discord_id", "updated_by", "discord_checked_at"];
 
 /** Shapes a profile row for the client; non-management staff do not see management-only fields. */
 export function presentMember(row, canManage) {
@@ -168,6 +171,58 @@ export async function lookupRobloxUsers(userIds) {
   return users;
 }
 
+export const bloxlinkConfigured = env => Boolean(env.BLOXLINK_API_KEY && env.DISCORD_GUILD_ID);
+
+/**
+ * The Discord account linked to a Roblox user through Bloxlink in the staff Discord server.
+ * Needs BLOXLINK_API_KEY (a server key from the Bloxlink dashboard) and DISCORD_GUILD_ID.
+ * With DISCORD_BOT_TOKEN set, the Discord username is filled in too.
+ * Returns { configured, found, discordId, username, displayName, subrequests }.
+ */
+export async function bloxlinkDiscord(env, robloxUserId) {
+  if (!bloxlinkConfigured(env)) return { configured: false, found: false, subrequests: 0 };
+  const response = await fetch(
+    `https://api.blox.link/v4/public/guilds/${encodeURIComponent(env.DISCORD_GUILD_ID)}/roblox-to-discord/${encodeURIComponent(robloxUserId)}`,
+    { headers: { Authorization: env.BLOXLINK_API_KEY } });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 404) return { configured: true, found: false, subrequests: 1 };
+  if (!response.ok) {
+    throw new Error(`Bloxlink returned ${response.status}${data.error ? `: ${data.error}` : ""}`);
+  }
+  const ids = (data.discordIDs || (data.discordId ? [data.discordId] : [])).map(String);
+  if (!ids.length) return { configured: true, found: false, subrequests: 1 };
+
+  const result = { configured: true, found: true, discordId: ids[0], otherIds: ids.slice(1), username: null, displayName: null, subrequests: 1 };
+  if (env.DISCORD_BOT_TOKEN) {
+    result.subrequests++;
+    const user = await fetch(`https://discord.com/api/v10/users/${ids[0]}`, {
+      headers: { Authorization: `Bot ${env.DISCORD_BOT_TOKEN}` }
+    }).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (user) {
+      result.username = user.username || null;
+      result.displayName = user.global_name || user.username || null;
+    }
+  }
+  return result;
+}
+
+/** Saves a Bloxlink result onto a profile without overwriting details management typed in by hand. */
+export function saveDiscordStatement(env, userId, result) {
+  const now = nowIso();
+  if (!result.found) {
+    return env.DB.prepare("UPDATE staff_profiles SET discord_checked_at = ? WHERE roblox_user_id = ?").bind(now, userId);
+  }
+  return env.DB.prepare(
+    `UPDATE staff_profiles SET
+       discord_id = CASE WHEN discord_id IS NULL OR discord_id = '' OR discord_source = 'bloxlink' THEN ? ELSE discord_id END,
+       discord_username = CASE WHEN discord_username IS NULL OR discord_username = '' OR discord_source = 'bloxlink'
+                               THEN COALESCE(?, discord_username) ELSE discord_username END,
+       discord_source = CASE WHEN discord_id IS NULL OR discord_id = '' OR discord_source = 'bloxlink' THEN 'bloxlink' ELSE discord_source END,
+       discord_checked_at = ?
+     WHERE roblox_user_id = ?`
+  ).bind(result.discordId, result.username, now, userId);
+}
+
 export async function lookupRobloxUser({ userId, username }) {
   if (userId) {
     const response = await fetch("https://users.roblox.com/v1/users", {
@@ -198,4 +253,12 @@ export async function lookupGroupRole(userId, groupId = GROUP_ID) {
   } catch {
     return null;
   }
+}
+
+/** Roblox user by id or username: the public API first, then Open Cloud (Roblox often refuses Cloudflare). */
+export async function findRobloxUser(env, { userId, username }) {
+  const user = await lookupRobloxUser({ userId, username }).catch(() => null);
+  if (user || !userId) return user;
+  const cloud = await robloxCloud(env, `/cloud/v2/users/${userId}`).catch(() => null);
+  return cloud?.name ? { id: String(userId), username: cloud.name, displayName: cloud.displayName || cloud.name } : null;
 }

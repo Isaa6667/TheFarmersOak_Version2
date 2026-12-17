@@ -73,6 +73,21 @@ The Activity page reads the same data as the bot's `/activity` command, written 
 shifts, a 30-day chart, busiest hours, and staff not seen for a week. Results are cached for a
 minute; the Refresh button fetches fresh data.
 
+## Bloxlink (Discord details)
+
+The portal fills in each staff member's Discord account from Bloxlink: during each automatic sync
+(for anyone missing it, a batch at a time), when someone is added, from **Find Discord via Bloxlink**
+on a profile, and in the **Look up / add staff** dialog. Discord details typed in by hand are never
+overwritten. Add these in Pages > Settings > Variables and Secrets:
+
+- `BLOXLINK_API_KEY` (Secret): the server API key from the Bloxlink dashboard, same as the bot's
+- `DISCORD_GUILD_ID` (plain text): the staff Discord server ID, the bot's `GUILD_ID`
+- `DISCORD_BOT_TOKEN` (Secret, optional): the bot's token, so Discord usernames are filled in as well
+  as Discord IDs. Without it only the ID is saved.
+
+Then apply `migrations/0004_note_categories_discord.sql` once (it adds note categories and Bloxlink
+bookkeeping).
+
 ## Group rank access
 
 - Roblox rank 30-179: staff portal access

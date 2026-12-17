@@ -119,7 +119,7 @@
 
   const memberName = member => member?.display_name || member?.roblox_username || "Unknown";
   const avatar = (member, className = "portal-avatar") =>
-    `<img class="${className}" src="${esc(member.avatar_url || `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(member.roblox_user_id)}&width=150&height=150&format=png`)}" alt="" loading="lazy" width="40" height="40">`;
+    `<img class="${className}" src="${esc(member.avatar_url || `/api/avatar?user=${encodeURIComponent(member.roblox_user_id)}`)}" alt="" loading="lazy" width="40" height="40">`;
   const statusPill = status => `<span class="pill pill-${esc(status)}">${esc(STATUS_LABELS[status] || status)}</span>`;
   const deptTag = (name, color) => name
     ? `<span class="dept-tag" style="--dept:${esc(color || "#23422f")}"><i></i>${esc(name)}</span>`
@@ -329,6 +329,7 @@
         : member.group_role ? `${esc(member.group_role)} <span class="portal-muted">(${esc(member.group_rank)})</span>` : `<span class="portal-muted">Not synced</span>`;
       const flags = [];
       if (member.active_warnings) flags.push(`<span class="flag flag-warn">${member.active_warnings} warning${member.active_warnings === 1 ? "" : "s"}</span>`);
+      if (member.disciplinary_notes) flags.push(`<span class="flag flag-warn">${member.disciplinary_notes} disciplinary note${member.disciplinary_notes === 1 ? "" : "s"}</span>`);
       if (member.note_count) flags.push(`<span class="flag">${member.note_count} note${member.note_count === 1 ? "" : "s"}</span>`);
       return `<tr data-user="${esc(member.roblox_user_id)}">
         <td><button type="button" class="member-open" data-open="${esc(member.roblox_user_id)}"><span class="member-cell">${avatar(member)}<span><strong>${esc(memberName(member))}</strong><small>@${esc(member.roblox_username)}</small></span></span></button></td>
@@ -392,17 +393,78 @@
     }
   }));
 
-  /* Add member dialog */
+  /* Look up / add member dialog */
   const memberDialog = $("#member-dialog");
+  let lookedUp = null;
+
+  function resetLookup() {
+    lookedUp = null;
+    $("#lookup-result").hidden = true;
+    $("#lookup-result").innerHTML = "";
+    $("#member-add-fields").hidden = false;
+    $("#member-submit").hidden = false;
+  }
+
   $("#add-member-button").addEventListener("click", () => {
     const form = $("#member-form");
     form.reset();
+    resetLookup();
     form.joinedAt.value = today();
     $("[data-department-select]", form).innerHTML = departmentOptions("");
     $(".portal-form-error", form).hidden = true;
     memberDialog.showModal();
     form.username.focus();
   });
+
+  $("#member-form").username.addEventListener("input", () => { if (lookedUp) resetLookup(); });
+  $("#member-form").username.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !lookedUp) { event.preventDefault(); $("#lookup-button").click(); }
+  });
+
+  $("#lookup-button").addEventListener("click", event => withBusy(event.currentTarget, async () => {
+    const form = $("#member-form");
+    const error = $(".portal-form-error", form);
+    const username = form.username.value.trim();
+    error.hidden = true;
+    if (!form.username.checkValidity()) { form.username.reportValidity(); return; }
+    try {
+      lookedUp = await api(`/api/staff/lookup?username=${encodeURIComponent(username)}`);
+    } catch (failure) {
+      error.textContent = failure.message;
+      error.hidden = false;
+      return;
+    }
+    const { roblox, group, discord, inDirectory } = lookedUp;
+    const rankText = group == null ? "Group rank unavailable"
+      : group.rank ? `${group.name} (rank ${group.rank})` : "Not in The Farmers Oak group";
+    const discordText = !discord.configured ? '<span class="portal-muted">Bloxlink not set up</span>'
+      : discord.error ? `<span class="portal-muted">${esc(discord.error)}</span>`
+      : discord.found ? `<strong>${esc(discord.username || "Linked")}</strong> <span class="portal-muted">(${esc(discord.discordId)})</span>`
+      : '<span class="portal-muted">No Discord linked in Bloxlink</span>';
+
+    $("#lookup-result").innerHTML = `<div class="lookup-card">
+      <img class="portal-avatar" src="${esc(roblox.avatarUrl)}" alt="" width="64" height="64">
+      <div>
+        <strong>${esc(roblox.displayName)}</strong> <span class="portal-muted">@${esc(roblox.username)}</span>
+        <dl>
+          <div><dt>Group</dt><dd>${esc(rankText)}</dd></div>
+          <div><dt>Discord</dt><dd>${discordText}</dd></div>
+          <div><dt>Directory</dt><dd>${inDirectory ? statusPill(lookedUp.profile.status) : '<span class="portal-muted">Not added yet</span>'}</dd></div>
+        </dl>
+        <p class="drawer-links"><a href="${esc(roblox.profileUrl)}" target="_blank" rel="noopener">Roblox profile ↗</a>
+          ${discord.found ? `<a href="https://discord.com/users/${esc(discord.discordId)}" target="_blank" rel="noopener">Discord profile ↗</a>` : ""}
+          ${inDirectory ? `<button type="button" class="link-button" data-open="${esc(roblox.id)}" data-close>Open their record</button>` : ""}</p>
+      </div>
+    </div>`;
+    $("#lookup-result").hidden = false;
+    $("#member-add-fields").hidden = inDirectory;
+    $("#member-submit").hidden = inDirectory;
+    if (discord.found) {
+      if (!form.discordId.value) form.discordId.value = discord.discordId;
+      if (!form.discordUsername.value && discord.username) form.discordUsername.value = discord.username;
+    }
+    if (!form.position.value && group?.rank) form.position.placeholder = group.name;
+  }));
 
   $("#member-form").addEventListener("submit", async event => {
     event.preventDefault();
@@ -434,6 +496,7 @@
   async function openMember(userId, { tab } = {}) {
     if (!userId) return;
     if (!state.canManage && userId !== String(state.me.user.sub)) return;
+    if (state.member?.userId !== userId) state.noteFilter = "all";
     state.drawerTab = tab || (state.member?.userId === userId ? state.drawerTab : "profile");
     if (!drawer.open) drawer.showModal();
     if (state.member?.userId !== userId) {
@@ -497,7 +560,9 @@
       ["Position", esc(profile.position || "–")],
       ["Roblox group role", profile.group_role ? `${esc(profile.group_role)}${profile.group_rank != null ? ` (rank ${esc(profile.group_rank)})` : ""}` : "Not synced"],
       ["Status", statusPill(profile.status)],
-      ["Discord", esc(profile.discord_username || "–")],
+      ["Discord", profile.discord_username || profile.discord_id
+        ? `${esc(profile.discord_username || "Unknown username")}${profile.discord_source === "bloxlink" ? ' <span class="pill pill-active" title="Filled in automatically from Bloxlink">Bloxlink</span>' : ""}`
+        : "–"],
       ["Timezone", esc(profile.timezone || "–")],
       ["Joined", esc(formatDate(profile.joined_at) || "–")],
       ["Last synced", esc(profile.last_synced_at ? timeAgo(profile.last_synced_at) : "Never")]
@@ -515,7 +580,11 @@
       <h3>Summary</h3>
       <dl class="drawer-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
       ${profile.bio && !state.canManage ? `<p style="white-space:pre-wrap;margin-top:1rem">${esc(profile.bio)}</p>` : ""}
-      <p style="margin:1rem 0 0"><a href="https://www.roblox.com/users/${encodeURIComponent(profile.roblox_user_id)}/profile" target="_blank" rel="noopener">Open Roblox profile ↗</a></p>
+      <p class="drawer-links">
+        <a href="https://www.roblox.com/users/${encodeURIComponent(profile.roblox_user_id)}/profile" target="_blank" rel="noopener">Roblox profile ↗</a>
+        ${profile.discord_id ? `<a href="https://discord.com/users/${encodeURIComponent(profile.discord_id)}" target="_blank" rel="noopener">Discord profile ↗</a>` : ""}
+        ${state.canManage ? `<button type="button" class="link-button" data-find-discord>${profile.discord_id ? "Refresh Discord from Bloxlink" : "Find Discord via Bloxlink"}</button>` : ""}
+      </p>
     </section>`;
 
     if (!state.canManage) return summary;
@@ -551,11 +620,48 @@
     </section>`;
   }
 
-  function renderNotesTab({ notes }) {
+  const NOTE_CATEGORIES = {
+    general: "General",
+    disciplinary: "Disciplinary",
+    performance: "Performance",
+    commendation: "Commendation",
+    follow_up: "Follow-up"
+  };
+  state.noteFilter = "all";
+  const noteBadge = category => `<span class="note-cat note-cat-${esc(category || "general")}">${esc(NOTE_CATEGORIES[category] || "General")}</span>`;
+
+  /** Active warnings, strikes and suspensions, plus disciplinary notes, at a glance. */
+  function conductSummary(actions, notes) {
+    const active = actions.filter(action => action.status === "active");
+    const count = type => active.filter(action => action.action_type === type).length;
+    const items = [
+      ["Verbal warnings", count("verbal_warning")],
+      ["Written warnings", count("warning")],
+      ["Strikes", count("strike")],
+      ["Suspensions", count("suspension")],
+      ["Disciplinary notes", notes.filter(note => note.category === "disciplinary").length]
+    ];
+    const total = items.reduce((sum, [, value]) => sum + value, 0);
+    return `<div class="conduct ${total ? "has-issues" : ""}">
+      <strong>${total ? "Conduct record" : "Clean conduct record"}</strong>
+      <div class="conduct-items">${items.map(([label, value]) =>
+        `<span class="${value ? "is-set" : ""}"><b>${value}</b> ${label}</span>`).join("")}</div>
+    </div>`;
+  }
+
+  function renderNotesTab({ notes, actions }) {
     const myId = String(state.me.user.sub);
-    const list = notes.length ? notes.map(note => `
-      <article class="note-card ${note.pinned ? "pinned" : ""}" data-note="${esc(note.id)}">
+    const shown = state.noteFilter === "all" ? notes : notes.filter(note => (note.category || "general") === state.noteFilter);
+    const counts = notes.reduce((map, note) => ({ ...map, [note.category || "general"]: (map[note.category || "general"] || 0) + 1 }), {});
+    const filters = `<div class="portal-tabs note-filters" role="tablist" aria-label="Filter notes">
+      <button type="button" role="tab" data-note-filter="all" aria-selected="${state.noteFilter === "all"}">All (${notes.length})</button>
+      ${Object.entries(NOTE_CATEGORIES).filter(([key]) => counts[key]).map(([key, label]) =>
+        `<button type="button" role="tab" data-note-filter="${key}" aria-selected="${state.noteFilter === key}">${esc(label)} (${counts[key]})</button>`).join("")}
+    </div>`;
+    const list = shown.length ? shown.map(note => `
+      <article class="note-card ${note.pinned ? "pinned" : ""} note-${esc(note.category || "general")}" data-note="${esc(note.id)}">
         <div class="note-meta">
+          ${noteBadge(note.category)}
           ${note.pinned ? '<span class="note-pin">📌 Pinned</span>' : ""}
           <span>${esc(note.created_by_name || "Unknown")}</span>
           <time datetime="${esc(note.created_at)}" title="${esc(formatDateTime(note.created_at))}">${esc(timeAgo(note.created_at))}</time>
@@ -566,18 +672,25 @@
           <button type="button" class="link-button danger" data-delete-note>Delete</button>
         </div>
         <p data-note-body>${esc(note.body)}</p>
-      </article>`).join("") : '<p class="portal-empty">No notes yet. Notes are visible to management only.</p>';
+      </article>`).join("") : `<p class="portal-empty">${notes.length ? "No notes in this category." : "No notes yet. Notes are visible to management only."}</p>`;
 
-    return `<section class="drawer-section">
+    const categoryOptions = Object.entries(NOTE_CATEGORIES).map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join("");
+    return `<section class="drawer-section">${conductSummary(actions, notes)}</section>
+    <section class="drawer-section">
       <form class="drawer-compose portal-form" id="note-form">
-        <label>New management note<textarea name="body" rows="3" maxlength="4000" required placeholder="Observations, feedback, follow-ups… only management can see notes."></textarea></label>
+        <div class="portal-form-grid">
+          <label>Type of note<select name="category">${categoryOptions}</select></label>
+          <span></span>
+        </div>
+        <label>Note<textarea name="body" rows="3" maxlength="4000" required placeholder="What happened, feedback, follow-ups… only management can see notes."></textarea></label>
+        <p class="portal-muted note-hint" data-note-hint hidden>Disciplinary notes are informal records. For a formal warning, strike or suspension, log it in the Actions tab.</p>
         <div class="portal-form-actions">
           <label class="portal-check"><input type="checkbox" name="pinned"> Pin to top</label>
           <button class="btn" type="submit">Add note</button>
         </div>
       </form>
     </section>
-    <section class="drawer-section"><h3>Notes</h3>${list}</section>`;
+    <section class="drawer-section"><h3>Notes</h3>${notes.length ? filters : ""}${list}</section>`;
   }
 
   function renderTimeline(actions, { allowRevoke }) {
@@ -631,7 +744,7 @@
       </form>
     </section>` : "";
 
-    return `${compose}<section class="drawer-section"><h3>HR history</h3>${renderTimeline(actions, { allowRevoke: state.canManage })}</section>${renderHrRecords(hrRecords)}`;
+    return `<section class="drawer-section">${conductSummary(actions, state.member?.notes || [])}</section>${compose}<section class="drawer-section"><h3>HR history</h3>${renderTimeline(actions, { allowRevoke: state.canManage })}</section>${renderHrRecords(hrRecords)}`;
   }
 
   function syncActionFields() {
@@ -651,6 +764,9 @@
 
   drawer.addEventListener("change", event => {
     if (event.target.matches("#action-form [name=type]")) syncActionFields();
+    if (event.target.matches("#note-form [name=category]")) {
+      $("[data-note-hint]", drawer).hidden = event.target.value !== "disciplinary";
+    }
   });
 
   drawer.addEventListener("submit", async event => {
@@ -666,7 +782,7 @@
         const result = await api("/api/staff/directory", { method: "PATCH", body: { userId, ...values } });
         toast(result.changed?.length ? "Profile saved." : "No changes to save.");
       } else if (form.id === "note-form") {
-        await api("/api/staff/notes", { method: "POST", body: { userId, body: values.body, pinned: Boolean(values.pinned) } });
+        await api("/api/staff/notes", { method: "POST", body: { userId, body: values.body, category: values.category, pinned: Boolean(values.pinned) } });
         toast("Note added.");
       } else if (form.id === "action-form") {
         const type = ACTION_TYPES[values.type] || {};
@@ -676,7 +792,7 @@
         await api("/api/staff/actions", { method: "POST", body });
         toast(`${type.label || "Action"} logged.`);
       } else if (form.id === "note-edit-form") {
-        await api("/api/staff/notes", { method: "PATCH", body: { id: form.dataset.note, body: values.body } });
+        await api("/api/staff/notes", { method: "PATCH", body: { id: form.dataset.note, body: values.body, category: values.category } });
         toast("Note updated.");
       } else {
         return;
@@ -698,7 +814,19 @@
     const noteId = button.closest("[data-note]")?.dataset.note;
     const actionId = button.closest("[data-action]")?.dataset.action;
 
-    if (button.matches("[data-pin-note]")) {
+    if (button.matches("[data-note-filter]")) {
+      state.noteFilter = button.dataset.noteFilter;
+      renderDrawer();
+    } else if (button.matches("[data-find-discord]")) {
+      await withBusy(button, async () => {
+        const { discord } = await api("/api/staff/lookup", { method: "POST", body: { userId } });
+        toast(discord.found
+          ? `Discord linked: ${discord.username || discord.discordId}`
+          : "Bloxlink has no Discord account linked to this Roblox user.", !discord.found);
+        await openMember(userId);
+        await refreshAll();
+      });
+    } else if (button.matches("[data-pin-note]")) {
       await withBusy(button, async () => {
         await api("/api/staff/notes", { method: "PATCH", body: { id: noteId, pinned: button.dataset.pinNote === "1" } });
         await openMember(userId);
@@ -707,6 +835,8 @@
       const card = button.closest("[data-note]");
       const note = state.member.notes.find(item => item.id === noteId);
       card.innerHTML = `<form class="portal-form" id="note-edit-form" data-note="${esc(noteId)}">
+        <label>Type of note<select name="category">${Object.entries(NOTE_CATEGORIES).map(([key, label]) =>
+          `<option value="${key}" ${key === (note?.category || "general") ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
         <label><span class="sr">Edit note</span><textarea name="body" rows="4" maxlength="4000" required>${esc(note?.body)}</textarea></label>
         <div class="portal-form-actions"><button class="btn ghost small" type="button" data-cancel-edit>Cancel</button><button class="btn small" type="submit">Save note</button></div>
       </form>`;

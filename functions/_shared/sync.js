@@ -1,11 +1,15 @@
 import {
   audit, nowIso, robloxCloud, lookupRobloxUsers, RobloxCloudError,
+  bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement,
   GROUP_ID, STAFF_MIN_RANK, MANAGEMENT_MIN_RANK
 } from "./staff.js";
 
+const SUBREQUEST_BUDGET = 46;   // of Cloudflare's 50 per request on the free plan
+
 export const AUTO_SYNC_MINUTES = 10;
 const FORCE_GAP_SECONDS = 20;   // even a manual sync waits this long after the last one started
-const MAX_MEMBER_PAGES = 30;    // Cloudflare caps subrequests per invocation
+const MAX_MEMBER_PAGES = 15;    // Cloudflare caps subrequests per invocation (50 on the free plan)
+const MAX_CLOUD_NAME_LOOKUPS = 25; // per sync; the rest are picked up by the next sync
 export const SYSTEM_ACTOR = { id: "system", name: "Automatic Roblox sync" };
 
 /**
@@ -76,10 +80,18 @@ async function runSync(env, actor) {
     const role = roles.get(String(membership.role || "").split("/").pop());
     if (userId && role && role.rank >= STAFF_MIN_RANK) staff.set(userId, role);
   }
-  const names = await lookupRobloxUsers([...staff.keys()]);
-
-  const existingRows = (await env.DB.prepare("SELECT roblox_user_id, group_rank FROM staff_profiles").all()).results || [];
+  const existingRows = (await env.DB.prepare("SELECT roblox_user_id, roblox_username, group_rank FROM staff_profiles").all()).results || [];
   const existing = new Map(existingRows.map(row => [String(row.roblox_user_id), row]));
+
+  // Names: the public batch lookup first. Roblox often refuses it from Cloudflare, so anyone still
+  // missing a real name is looked up one by one through Open Cloud, a capped number per sync.
+  const names = await lookupRobloxUsers([...staff.keys()]);
+  const needNames = [...staff.keys()].filter(userId => !names.has(userId) &&
+    (!existing.has(userId) || /^User \d+$/.test(existing.get(userId).roblox_username || "")));
+  for (const userId of needNames.slice(0, MAX_CLOUD_NAME_LOOKUPS)) {
+    const user = await robloxCloud(env, `/cloud/v2/users/${userId}`).catch(() => null);
+    if (user?.name) names.set(userId, { username: user.name, displayName: user.displayName || user.name });
+  }
   const managementDept = await env.DB.prepare("SELECT id FROM departments WHERE id = 'dept-management'").first();
   const now = nowIso();
   const statements = [];
@@ -90,8 +102,10 @@ async function runSync(env, actor) {
     if (existing.has(userId)) {
       updated++;
       statements.push(env.DB.prepare(
-        "UPDATE staff_profiles SET roblox_username = COALESCE(?, roblox_username), group_rank = ?, group_role = ?, last_synced_at = ? WHERE roblox_user_id = ?"
-      ).bind(user?.username || null, role.rank, role.name, now, userId));
+        `UPDATE staff_profiles SET roblox_username = COALESCE(?, roblox_username),
+           display_name = CASE WHEN display_name IS NULL OR display_name = '' THEN ? ELSE display_name END,
+           group_rank = ?, group_role = ?, last_synced_at = ? WHERE roblox_user_id = ?`
+      ).bind(user?.username || null, user?.displayName || null, role.rank, role.name, now, userId));
     } else {
       added++;
       const department = role.rank >= MANAGEMENT_MIN_RANK && managementDept ? managementDept.id : null;
@@ -117,8 +131,44 @@ async function runSync(env, actor) {
 
   for (let i = 0; i < statements.length; i += 50) await env.DB.batch(statements.slice(i, i + 50));
 
-  const summary = `${added} added, ${updated} refreshed, ${departed} below staff rank${complete ? "" : " (partial)"}`;
-  return { added, updated, departed, complete, summary };
+  // Discord details from Bloxlink for anyone without them, using whatever request budget is left.
+  // People Bloxlink has no link for are re-checked at most once a week.
+  const used = 2 + pages + Math.ceil(staff.size / 100) + Math.min(needNames.length, MAX_CLOUD_NAME_LOOKUPS);
+  let discordFilled = 0;
+  if (bloxlinkConfigured(env)) {
+    discordFilled = await fillDiscordFromBloxlink(env, SUBREQUEST_BUDGET - used);
+  }
+
+  const summary = `${added} added, ${updated} refreshed, ${departed} below staff rank` +
+    `${discordFilled ? `, ${discordFilled} Discord linked` : ""}${complete ? "" : " (partial)"}`;
+  return { added, updated, departed, discordFilled, complete, summary };
+}
+
+async function fillDiscordFromBloxlink(env, budget) {
+  const perLookup = env.DISCORD_BOT_TOKEN ? 2 : 1;
+  const limit = Math.floor(budget / perLookup);
+  if (limit < 1) return 0;
+  const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+  const rows = (await env.DB.prepare(
+    `SELECT roblox_user_id FROM staff_profiles
+     WHERE (discord_id IS NULL OR discord_id = '') AND (discord_checked_at IS NULL OR discord_checked_at < ?)
+     ORDER BY COALESCE(group_rank, 0) DESC LIMIT ?`
+  ).bind(weekAgo, limit).all()).results || [];
+
+  let filled = 0;
+  const statements = [];
+  for (const row of rows) {
+    try {
+      const result = await bloxlinkDiscord(env, row.roblox_user_id);
+      statements.push(saveDiscordStatement(env, row.roblox_user_id, result));
+      if (result.found) filled++;
+    } catch (error) {
+      console.error("Bloxlink lookup failed", String(error));
+      break; // a bad key or rate limit fails every lookup; try again next sync
+    }
+  }
+  if (statements.length) await env.DB.batch(statements);
+  return filled;
 }
 
 /**

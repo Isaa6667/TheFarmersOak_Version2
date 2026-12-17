@@ -1,4 +1,6 @@
-import { guard, json, wrap, readJson, clean, cleanUserId, audit, nowIso } from "../../_shared/staff.js";
+import { guard, json, wrap, readJson, clean, cleanUserId, audit, nowIso, NOTE_CATEGORIES } from "../../_shared/staff.js";
+
+const category = value => NOTE_CATEGORIES.includes(value) ? value : "general";
 
 // Management-only notes attached to a staff member. Staff never see notes about themselves.
 
@@ -15,10 +17,11 @@ export const onRequestPost = wrap(async ({ request, env }) => {
 
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    "INSERT INTO staff_notes (id, roblox_user_id, body, pinned, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-  ).bind(id, userId, body, data.pinned ? 1 : 0, gate.actor.id, gate.actor.name, nowIso()).run();
+    "INSERT INTO staff_notes (id, roblox_user_id, body, category, pinned, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(id, userId, body, category(data.category), data.pinned ? 1 : 0, gate.actor.id, gate.actor.name, nowIso()).run();
 
-  await audit(env, gate.actor, "note.added", userId, `Added a note to ${profile.roblox_username}`);
+  await audit(env, gate.actor, "note.added", userId,
+    `Added a ${category(data.category).replace("_", "-")} note to ${profile.roblox_username}`);
   return json({ ok: true, id }, 201);
 });
 
@@ -38,9 +41,10 @@ export const onRequestPatch = wrap(async ({ request, env }) => {
     if (body.length < 2) return json({ ok: false, error: "A note cannot be empty." }, 400);
   }
 
-  await env.DB.prepare("UPDATE staff_notes SET body = ?, pinned = ?, updated_at = ? WHERE id = ?")
-    .bind(body, pinned, nowIso(), id).run();
-  const what = body !== note.body ? "Edited" : pinned ? "Pinned" : "Unpinned";
+  const newCategory = "category" in data ? category(data.category) : note.category;
+  await env.DB.prepare("UPDATE staff_notes SET body = ?, pinned = ?, category = ?, updated_at = ? WHERE id = ?")
+    .bind(body, pinned, newCategory, nowIso(), id).run();
+  const what = body !== note.body ? "Edited" : newCategory !== note.category ? "Recategorised" : pinned ? "Pinned" : "Unpinned";
   await audit(env, gate.actor, "note.updated", note.roblox_user_id, `${what} a note`);
   return json({ ok: true });
 });

@@ -1,6 +1,7 @@
 import {
   guard, json, wrap, readJson, clean, cleanDate, cleanUserId, audit, nowIso,
-  STATUSES, MEMBER_SELECT, presentMember, lookupRobloxUser, lookupGroupRole
+  STATUSES, MEMBER_SELECT, presentMember, findRobloxUser, lookupGroupRole,
+  bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement
 } from "../../_shared/staff.js";
 import { claimSync, syncDirectory, lastSyncResult, AUTO_SYNC_MINUTES } from "../../_shared/sync.js";
 
@@ -80,7 +81,7 @@ export const onRequestPost = wrap(async ({ request, env }) => {
     return json({ ok: false, error: "Enter a valid Roblox username or user ID." }, 400);
   }
 
-  const user = await lookupRobloxUser({ userId, username });
+  const user = await findRobloxUser(env, { userId, username });
   if (!user) return json({ ok: false, error: "That Roblox account could not be found." }, 404);
 
   const existing = await env.DB.prepare("SELECT roblox_user_id FROM staff_profiles WHERE roblox_user_id = ?").bind(user.id).first();
@@ -114,6 +115,14 @@ export const onRequestPost = wrap(async ({ request, env }) => {
   await env.DB.prepare(`INSERT INTO staff_profiles (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
     .bind(...Object.values(row)).run();
 
+  if (!row.discord_id && bloxlinkConfigured(env)) {
+    try {
+      await saveDiscordStatement(env, user.id, await bloxlinkDiscord(env, user.id)).run();
+    } catch (error) {
+      console.error("Bloxlink lookup failed", String(error));
+    }
+  }
+
   await audit(env, gate.actor, "member.added", user.id, `Added ${user.username} to the staff directory`);
   return json({ ok: true, userId: user.id }, 201);
 });
@@ -134,6 +143,11 @@ export const onRequestPatch = wrap(async ({ request, env }) => {
 
   const changed = Object.keys(fields).filter(column => (profile[column] ?? null) !== fields[column]);
   if (!changed.length) return json({ ok: true, changed: [] });
+  // Discord details typed in by hand are never overwritten by Bloxlink afterwards.
+  if (changed.some(column => column === "discord_id" || column === "discord_username")) {
+    fields.discord_source = "manual";
+    changed.push("discord_source");
+  }
 
   const now = nowIso();
   const sets = changed.map(column => `${column} = ?`).concat("updated_at = ?", "updated_by = ?");

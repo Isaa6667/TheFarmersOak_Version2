@@ -62,7 +62,7 @@ export async function onRequestGet({ env }) {
         displayName,
         role: role || "Management",
         rank,
-        avatarUrl: `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(userId)}&width=300&height=300&format=png`
+        avatarUrl: `/api/avatar?user=${encodeURIComponent(userId)}`
       });
     } catch {
       // One unavailable profile or membership lookup should not break the whole roster.
