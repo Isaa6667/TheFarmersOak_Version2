@@ -249,9 +249,19 @@
       state.members = data.members || [];
       state.departments = data.departments || [];
       state.directoryError = "";
+      state.sync = data.sync || null;
+      // A background sync started: fetch again once it has had time to finish.
+      if (state.sync?.running && !state.syncRecheck) {
+        state.syncRecheck = setTimeout(async () => {
+          state.syncRecheck = null;
+          await loadDirectory();
+          renderOverview();
+        }, 6000);
+      }
     } catch (error) {
       state.directoryError = error.message;
     }
+    renderSyncStatus();
     const filter = $("#directory-department");
     const previous = filter.value;
     filter.innerHTML = departmentOptions("", { blank: "All departments" }) + `<option value="__none">No department</option>`;
@@ -305,7 +315,7 @@
       empty.textContent = state.members.length
         ? "No staff match those filters."
         : state.canManage
-          ? "No one is in the directory yet. Use “Sync Roblox group” to import everyone ranked 30 or above, or add someone by hand."
+          ? "No one is in the directory yet. Everyone ranked 30 or above is imported automatically once Roblox sync is set up (see the note above), or add someone by hand."
           : "The directory is empty for now.";
       body.innerHTML = "";
       return;
@@ -348,6 +358,29 @@
     if (opener && !opener.closest("#directory-body")) openMember(opener.dataset.open);
   });
 
+  function renderSyncStatus() {
+    const status = $("#directory-sync");
+    const sync = state.sync;
+    if (!sync) { status.hidden = true; return; }
+    status.hidden = false;
+    status.classList.remove("is-error");
+    if (!sync.configured) {
+      status.classList.add("is-error");
+      status.innerHTML = state.canManage
+        ? "<strong>Roblox sync is off.</strong> Add a secret named <code>ROBLOX_API_KEY</code> in Cloudflare (Workers &amp; Pages → thefarmersoak-version2 → Settings → Variables and Secrets), then redeploy."
+        : "Roblox sync is not set up yet. Ask management.";
+    } else if (sync.running) {
+      status.textContent = "Syncing with the Roblox group…";
+    } else if (sync.last && !sync.last.ok) {
+      status.classList.add("is-error");
+      status.innerHTML = `<strong>Last Roblox sync failed</strong> (${esc(timeAgo(sync.last.at))}): ${esc(sync.last.error)}`;
+    } else if (sync.last) {
+      status.textContent = `Synced with the Roblox group ${timeAgo(sync.last.at)} · updates automatically every ${sync.everyMinutes} minutes`;
+    } else {
+      status.textContent = `Syncs with the Roblox group automatically every ${sync.everyMinutes} minutes.`;
+    }
+  }
+
   $("#sync-button").addEventListener("click", event => withBusy(event.currentTarget, async () => {
     event.currentTarget.textContent = "Syncing…";
     try {
@@ -355,7 +388,7 @@
       toast(result.summary);
       await refreshAll();
     } finally {
-      $("#sync-button").textContent = "Sync Roblox group";
+      $("#sync-button").textContent = "Sync now";
     }
   }));
 

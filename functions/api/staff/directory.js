@@ -2,6 +2,7 @@ import {
   guard, json, wrap, readJson, clean, cleanDate, cleanUserId, audit, nowIso,
   STATUSES, MEMBER_SELECT, presentMember, lookupRobloxUser, lookupGroupRole
 } from "../../_shared/staff.js";
+import { claimSync, syncDirectory, lastSyncResult, AUTO_SYNC_MINUTES } from "../../_shared/sync.js";
 
 // Editable profile fields: request key -> [column, sanitiser]
 const FIELDS = {
@@ -31,9 +32,21 @@ async function departmentExists(env, id) {
   return Boolean(await env.DB.prepare("SELECT id FROM departments WHERE id = ?").bind(id).first());
 }
 
-export const onRequestGet = wrap(async ({ request, env }) => {
+export const onRequestGet = wrap(async ({ request, env, waitUntil }) => {
   const gate = await guard(request, env);
   if (gate.response) return gate.response;
+
+  // Keep the directory in step with Roblox without anyone pressing a button: when the last sync
+  // is over AUTO_SYNC_MINUTES old, sync now. The first ever sync runs inline so the directory
+  // is not empty; later ones run in the background and the page re-fetches when told to.
+  let syncStarted = false;
+  if (env.ROBLOX_API_KEY && await claimSync(env).catch(() => false)) {
+    syncStarted = true;
+    const empty = !(await env.DB.prepare("SELECT 1 FROM staff_profiles LIMIT 1").first());
+    if (empty) { await syncDirectory(env); syncStarted = false; }
+    else waitUntil(syncDirectory(env).catch(error => console.error("Background sync failed", String(error))));
+  }
+  const last = await lastSyncResult(env).catch(() => null);
 
   const where = gate.canManage ? "" : " WHERE p.status != 'terminated'";
   const [members, departments] = await Promise.all([
@@ -45,7 +58,13 @@ export const onRequestGet = wrap(async ({ request, env }) => {
     ok: true,
     canManage: gate.canManage,
     members: (members.results || []).map(row => presentMember(row, gate.canManage)),
-    departments: departments.results || []
+    departments: departments.results || [],
+    sync: {
+      configured: Boolean(env.ROBLOX_API_KEY),
+      running: syncStarted,
+      everyMinutes: AUTO_SYNC_MINUTES,
+      last
+    }
   });
 });
 

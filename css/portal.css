@@ -1041,3 +1041,22 @@ dialog { color: var(--ink); }
   .portal-view.active, .portal-drawer[open] { animation: none; }
   .portal-sidebar { transition: none; }
 }
+
+/* Roblox sync status line in the directory */
+.portal-sync-status {
+  margin: -.3rem 1.4rem .9rem;
+  padding: .5rem .75rem;
+  border-left: 3px solid var(--sage);
+  border-radius: 0 4px 4px 0;
+  background: #f3f0e4;
+  color: #5d5444;
+  font-size: .88rem;
+}
+
+.portal-sync-status.is-error {
+  border-left-color: #8b2e22;
+  background: #f8e6df;
+  color: #6e231a;
+}
+
+.portal-sync-status code { padding: 0 .3rem; border-radius: 3px; background: rgba(255, 255, 255, .6); }

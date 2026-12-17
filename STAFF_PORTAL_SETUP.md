@@ -9,17 +9,19 @@
 ```powershell
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0001_staff_portal.sql
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0002_staff_directory.sql
+npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0003_portal_state.sql
 ```
 
-Both migrations are safe to re-run. `0002` adds the staff directory, departments (with five starter
-departments), management notes, HR actions and the audit log.
+All migrations are safe to re-run. `0002` adds the staff directory, departments (with five starter
+departments), management notes, HR actions and the audit log. `0003` records when the Roblox sync last ran.
 
 ## Staff directory
 
-After applying `0002`, sign in with a management account (rank 180+), open **Staff directory** and press
-**Sync Roblox group**. This imports everyone ranked 30 or above, refreshes their usernames and ranks,
-and flags anyone who has dropped below staff rank (they are never deleted automatically). Run it again
-whenever ranks change. Staff can also be added by Roblox username.
+Once `ROBLOX_API_KEY` is set (see below), the directory syncs itself with the Roblox group: whenever
+anyone opens the portal and the last sync is over 10 minutes old, it imports everyone ranked 30 or above,
+refreshes usernames and ranks, and flags anyone who has dropped below staff rank (never deleted
+automatically). The directory shows when it last synced and any error. **Sync now** forces an immediate
+sync. Staff can also be added by Roblox username.
 
 | Feature | Staff (30-179) | Management (180+) |
 | --- | --- | --- |
