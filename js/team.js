@@ -10,7 +10,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const members = data.members || [];
     if (!members.length) {
-      status.textContent = "No staff members are listed at rank 180 or above.";
+      status.textContent = data.configured === false
+        ? "Live team sync needs staff user IDs in TEAM_USER_IDS or the staff database."
+        : "No staff members are listed at rank 180 or above.";
       return;
     }
 

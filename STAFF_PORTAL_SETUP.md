@@ -20,6 +20,7 @@ Add these in Pages > Settings > Variables and Secrets:
 - `STAFF_USER_IDS`: optional comma-separated Roblox user IDs with an explicit management override
 - `APPLICATION_WEBHOOK_URL`: optional Discord webhook URL for new staff applications
 - `ROBLOX_GROUP_ID`: `972666931` (defaults automatically if omitted)
+- `TEAM_USER_IDS`: optional comma-separated Roblox user IDs for the public Team page roster
 
 The registered OAuth redirect URI must be:
 

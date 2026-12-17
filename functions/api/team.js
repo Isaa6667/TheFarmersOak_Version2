@@ -1,50 +1,79 @@
 const GROUP_ID = 972666931;
 
-export async function onRequestGet() {
-  try {
-    const rolesResponse = await fetch(`https://groups.roblox.com/v1/groups/${GROUP_ID}/roles`);
-    if (!rolesResponse.ok) throw new Error(`Roles returned ${rolesResponse.status}`);
-    const rolesResult = await rolesResponse.json();
-    const roles = (rolesResult.roles || []).filter(role => Number(role.rank) >= 180);
-    const members = [];
+export async function onRequestGet({ env }) {
+  const ids = new Set();
 
-    for (const role of roles) {
-      let cursor = "";
-      do {
-        const params = new URLSearchParams({ limit: "100", sortOrder: "Asc" });
-        if (cursor) params.set("cursor", cursor);
+  for (const id of String(env.TEAM_USER_IDS || "").split(/[,\s]+/).filter(Boolean)) {
+    ids.add(id);
+  }
 
-        const response = await fetch(`https://groups.roblox.com/v1/groups/${GROUP_ID}/roles/${role.id}/users?${params}`);
-        if (!response.ok) throw new Error(`Members returned ${response.status}`);
-        const page = await response.json();
-
-        for (const member of page.data || []) {
-          members.push({
-            userId: member.userId,
-            username: member.username,
-            displayName: member.displayName || member.username,
-            role: role.name,
-            rank: role.rank,
-            avatarUrl: `https://www.roblox.com/headshot-thumbnail/image?userId=${member.userId}&width=300&height=300&format=png`
-          });
-        }
-
-        cursor = page.nextPageCursor || "";
-      } while (cursor);
+  if (env.DB) {
+    try {
+      const result = await env.DB.prepare(
+        "SELECT roblox_user_id FROM staff WHERE active = 1"
+      ).all();
+      for (const row of result.results || []) ids.add(String(row.roblox_user_id));
+    } catch {
+      // The staff table may not exist before its migration is applied.
     }
+  }
 
-    members.sort((a, b) => b.rank - a.rank || a.displayName.localeCompare(b.displayName));
-
-    return new Response(JSON.stringify({ ok: true, groupId: GROUP_ID, members }), {
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "public, max-age=300, s-maxage=900"
-      }
-    });
-  } catch (error) {
-    return new Response(JSON.stringify({ ok: false, error: String(error.message || error) }), {
-      status: 502,
+  if (!ids.size) {
+    return new Response(JSON.stringify({ ok: true, configured: false, groupId: GROUP_ID, members: [] }), {
       headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
     });
   }
+
+  const members = [];
+  for (const userId of ids) {
+    try {
+      const [profileResponse, groupResponse] = await Promise.all([
+        fetch("https://users.roblox.com/v1/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userIds: [Number(userId)], excludeBannedUsers: false })
+        }),
+        fetch(`https://groups.roblox.com/v2/users/${encodeURIComponent(userId)}/groups/roles`)
+      ]);
+
+      let profile = null;
+      if (profileResponse.ok) {
+        const profileData = await profileResponse.json();
+        profile = (profileData.data || []).find(user => String(user.id) === userId) || null;
+      }
+
+      let role = null;
+      let rank = 0;
+      if (groupResponse.ok) {
+        const groupsData = await groupResponse.json();
+        const membership = (groupsData.data || []).find(item => String(item.group?.id) === String(GROUP_ID));
+        if (membership?.role) {
+          role = membership.role.name;
+          rank = Number(membership.role.rank || 0);
+        }
+      }
+
+      if (rank < 180) continue;
+      const username = profile?.name || "";
+      const displayName = profile?.displayName || username;
+      members.push({
+        userId,
+        username,
+        displayName,
+        role: role || "Management",
+        rank,
+        avatarUrl: `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(userId)}&width=300&height=300&format=png`
+      });
+    } catch {
+      // One unavailable profile or membership lookup should not break the whole roster.
+    }
+  }
+
+  members.sort((a, b) => b.rank - a.rank || a.displayName.localeCompare(b.displayName));
+  return new Response(JSON.stringify({ ok: true, configured: true, groupId: GROUP_ID, members }), {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "public, max-age=300, s-maxage=900"
+    }
+  });
 }
