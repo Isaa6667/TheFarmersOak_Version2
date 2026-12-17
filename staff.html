@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff Portal | The Farmers Oak</title><meta name="theme-color" content="#294333"><meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/portal.css">
+</head><body><a class="skip" href="#main">Skip to content</a>
+<main id="main" class="portal-shell">
+<aside class="portal-sidebar">
+<a class="portal-brand" href="/index.html"><img src="/images/logo.png" alt="" width="42" height="42"><span>The Farmers Oak</span></a>
+<nav class="portal-nav" aria-label="Staff portal"><button class="portal-nav-item active" type="button" data-view="overview">Overview</button><button class="portal-nav-item" type="button" data-view="applications">Applications</button><button class="portal-nav-item" type="button" data-view="activity">Activity</button><button class="portal-nav-item" type="button" data-view="hr">HR</button></nav>
+<form action="/api/staff/logout" method="post"><button class="portal-nav-item" type="submit">Sign out</button></form>
+</aside>
+<section class="portal-workspace"><header class="portal-topbar"><button class="portal-menu" type="button" aria-expanded="false" aria-controls="portal-sidebar">Menu</button><div><p class="portal-eyebrow">Staff portal</p><h1 id="portal-title">Overview</h1></div><div class="portal-user" id="portal-user"><span>Checking Roblox login...</span></div></header>
+<div id="portal-login" class="portal-panel" hidden><h2>Roblox staff login</h2><p>Sign in with Roblox to access the staff portal.</p><a class="btn" href="/api/auth/roblox/login">Sign in with Roblox</a></div>
+<div id="portal-content" hidden>
+<section class="portal-view active" data-view="overview"><div class="portal-grid"><article class="portal-card"><span>Applications</span><strong id="application-count">-</strong></article><article class="portal-card"><span>Pending review</span><strong id="pending-count">-</strong></article><article class="portal-card"><span>Activity service</span><strong id="activity-status">-</strong></article></div><article class="portal-panel"><h2>Management overview</h2><p id="overview-status">Loading portal data...</p></article></section>
+<section class="portal-view" data-view="applications"><article class="portal-panel"><div class="portal-panel-heading"><h2>Applications</h2><span id="application-status">Loading...</span></div><div id="application-list" class="portal-list"></div></article></section>
+<section class="portal-view" data-view="activity"><article class="portal-panel"><h2>Staff activity</h2><div id="activity-list" class="portal-list"></div></article></section>
+<section class="portal-view" data-view="hr"><article class="portal-panel"><h2>HR records</h2><div id="hr-list" class="portal-list"></div></article></section>
+</div></section></main><script src="/js/portal.js"></script></body></html>

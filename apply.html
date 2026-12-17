@@ -1,40 +1,121 @@
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-  <title>Applications | The Farmers Oak</title>
-
-  <meta name="description" content="Interested in joining The Farmers Oak? Submit an application and become part of our team.">
-
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff Applications | The Farmers Oak</title>
+  <meta name="description" content="Apply to join The Farmers Oak staff team.">
   <meta name="theme-color" content="#294333">
-
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="The Farmers Oak">
-  <meta property="og:title" content="Join The Farmers Oak | Applications">
-  <meta property="og:description" content="Interested in joining The Farmers Oak? Apply today and become part of our team.">
-  <meta property="og:url" content="https://thefarmersoak.co.uk/apply">
-  <meta property="og:image" content="https://thefarmersoak.co.uk/images/apply-preview.jpg">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Join The Farmers Oak">
-  <meta name="twitter:description" content="Apply to become part of The Farmers Oak team.">
-  <meta name="twitter:image" content="https://thefarmersoak.co.uk/images/apply-preview.jpg">
-
-  <script>
-    window.location.replace("https://thefarmersoak.zite.so/");
-  </script>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-  <h1>The Farmers Oak Applications</h1>
-  <p>Redirecting you to our application portal.</p>
-  <p>
-    If you are not redirected,
-    <a href="https://thefarmersoak.zite.so/">click here</a>.
-  </p>
+  <a class="skip" href="#main">Skip to content</a>
+  <div id="site-header"></div>
+
+  <main id="main">
+    <section class="pagehead">
+      <div class="wrap">
+        <h1>Staff Application</h1>
+        <p>Tell us about yourself and where you would like to help.</p>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="wrap">
+        <form id="application-form" action="/api/applications" method="post">
+          <fieldset>
+            <legend>Which application?</legend>
+            <label><input type="radio" name="applicationType" value="trainee" checked> Trainee - Staff Entry Program</label>
+            <label><input type="radio" name="applicationType" value="management"> Management</label>
+          </fieldset>
+
+          <h2>About you</h2>
+          <label>Roblox username
+            <input name="robloxUsername" required maxlength="50" autocomplete="nickname">
+          </label>
+          <label>Timezone
+            <input name="timezone" required maxlength="50" value="Europe/London">
+          </label>
+          <label>Discord username
+            <input name="discordUsername" required maxlength="50" autocomplete="nickname">
+          </label>
+          <label>Discord user ID
+            <input name="discordId" inputmode="numeric" maxlength="20" pattern="[0-9]*" autocomplete="off">
+          </label>
+
+          <section id="trainee-fields">
+            <h2>Trainee application</h2>
+            <label>Why do you want to join the team?
+              <textarea name="whyJoin" required minlength="20" maxlength="3000" rows="5"></textarea>
+            </label>
+            <label>Previous experience
+              <textarea name="experience" required minlength="2" maxlength="3000" rows="5"></textarea>
+            </label>
+            <label>What can you bring to the team?
+              <textarea name="bringToTeam" required minlength="20" maxlength="3000" rows="5"></textarea>
+            </label>
+            <label>How active are you going to be on a scale from 1-10?
+              <input name="activityScore" type="number" min="1" max="10" required>
+            </label>
+          </section>
+
+          <section id="management-fields" hidden>
+            <h2>Management application</h2>
+            <label>What is your name?
+              <textarea name="mg_name" maxlength="3000" rows="3"></textarea>
+            </label>
+            <label>Why do you want to be staff here?
+              <textarea name="mg_whyStaff" maxlength="3000" rows="4"></textarea>
+            </label>
+            <label>What can you bring to the team?
+              <textarea name="mg_bringToTeam" maxlength="3000" rows="4"></textarea>
+            </label>
+            <label>Why should we pick you?
+              <textarea name="mg_whyPick" maxlength="3000" rows="4"></textarea>
+            </label>
+            <label>How would you deal with a staff member abusing tools?
+              <textarea name="mg_abuse" maxlength="3000" rows="4"></textarea>
+            </label>
+            <label>How can you help benefit us?
+              <textarea name="mg_benefit" maxlength="3000" rows="4"></textarea>
+            </label>
+            <label>Scenario: The fire alarm goes off during a busy session. As a manager, what do you do?
+              <textarea name="mg_fire" maxlength="3000" rows="4"></textarea>
+            </label>
+            <label>Scenario: A player is abusing, harassing or being toxic to other players. How do you handle it?
+              <textarea name="mg_toxicity" maxlength="3000" rows="4"></textarea>
+            </label>
+            <label>Scenario: You spot an exploiter in the server. Walk us through what you do.
+              <textarea name="mg_exploiter" maxlength="3000" rows="4"></textarea>
+            </label>
+            <label>How active are you going to be on a scale from 1-10?
+              <input name="mg_activityScore" type="number" min="1" max="10">
+            </label>
+            <fieldset>
+              <legend>Are you 13+?</legend>
+              <label><input type="radio" name="ageConfirmed" value="yes"> Yes</label>
+              <label><input type="radio" name="ageConfirmed" value="no"> No</label>
+            </fieldset>
+          </section>
+
+          <input class="hp" name="website" tabindex="-1" autocomplete="off">
+          <label>
+            <input type="checkbox" name="consent" required>
+            I consent to this application and the details supplied being stored and reviewed for staffing purposes.
+          </label>
+          <div class="btnrow">
+            <button class="btn" type="submit">Submit application</button>
+          </div>
+          <p id="application-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer"></div>
+  <script src="/js/components.js"></script>
+  <script src="/js/applications.js"></script>
 </body>
 </html>
