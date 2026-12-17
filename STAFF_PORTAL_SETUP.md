@@ -82,8 +82,9 @@ overwritten. Add these in Pages > Settings > Variables and Secrets:
 
 - `BLOXLINK_API_KEY` (Secret): the server API key from the Bloxlink dashboard, same as the bot's
 - `DISCORD_GUILD_ID` (plain text): the staff Discord server ID, the bot's `GUILD_ID`
-- `DISCORD_BOT_TOKEN` (Secret, optional): the bot's token, so Discord usernames are filled in as well
-  as Discord IDs. Without it only the ID is saved.
+- `DISCORD_BOT_TOKEN` (Secret, optional): only used to turn a Discord ID into a username, because
+  Bloxlink returns IDs only. Leave it out and each profile shows the Discord ID with a working
+  Discord profile link; usernames can still be typed in by hand.
 
 Then apply `migrations/0004_note_categories_discord.sql` once (it adds note categories and Bloxlink
 bookkeeping).

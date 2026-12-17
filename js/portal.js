@@ -439,7 +439,9 @@
       : group.rank ? `${group.name} (rank ${group.rank})` : "Not in The Farmers Oak group";
     const discordText = !discord.configured ? '<span class="portal-muted">Bloxlink not set up</span>'
       : discord.error ? `<span class="portal-muted">${esc(discord.error)}</span>`
-      : discord.found ? `<strong>${esc(discord.username || "Linked")}</strong> <span class="portal-muted">(${esc(discord.discordId)})</span>`
+      : discord.found ? (discord.username
+          ? `<strong>${esc(discord.username)}</strong> <span class="portal-muted">(${esc(discord.discordId)})</span>`
+          : `<strong>Linked</strong> <span class="portal-muted">ID ${esc(discord.discordId)}</span>`)
       : '<span class="portal-muted">No Discord linked in Bloxlink</span>';
 
     $("#lookup-result").innerHTML = `<div class="lookup-card">
@@ -561,7 +563,7 @@
       ["Roblox group role", profile.group_role ? `${esc(profile.group_role)}${profile.group_rank != null ? ` (rank ${esc(profile.group_rank)})` : ""}` : "Not synced"],
       ["Status", statusPill(profile.status)],
       ["Discord", profile.discord_username || profile.discord_id
-        ? `${esc(profile.discord_username || "Unknown username")}${profile.discord_source === "bloxlink" ? ' <span class="pill pill-active" title="Filled in automatically from Bloxlink">Bloxlink</span>' : ""}`
+        ? `${profile.discord_username ? esc(profile.discord_username) : `<span title="Discord ID: add the username by hand, or it fills in with DISCORD_BOT_TOKEN set">ID ${esc(profile.discord_id)}</span>`}${profile.discord_source === "bloxlink" ? ' <span class="pill pill-active" title="Filled in automatically from Bloxlink">Bloxlink</span>' : ""}`
         : "–"],
       ["Timezone", esc(profile.timezone || "–")],
       ["Joined", esc(formatDate(profile.joined_at) || "–")],
