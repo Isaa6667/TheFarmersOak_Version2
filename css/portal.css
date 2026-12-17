@@ -1122,3 +1122,7 @@ dialog { color: var(--ink); }
 .lookup-card dt { color: #8a7d66; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; padding-top: .1rem; }
 .lookup-card dd { margin: 0; }
 .lookup-card .drawer-links { margin-top: .6rem; font-size: .92rem; }
+
+/* Game activity column */
+.game-activity { display: grid; gap: .15rem; justify-items: start; white-space: nowrap; }
+.game-activity small { color: #8a7d66; font-size: .8rem; white-space: nowrap; }

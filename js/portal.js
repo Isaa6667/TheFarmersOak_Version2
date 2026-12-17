@@ -229,8 +229,8 @@
     renderOverview();
     if (state.canManage) loadRecentActions();
     if (!state.canManage) loadOverviewRecord();
-    // Background load so staff profiles can show time in game; cached server-side for a minute.
-    if (state.canManage && !state.loaded.has("activity")) loadActivity();
+    // Background load for the directory's game activity column and profiles; cached server-side for a minute.
+    if (!state.loaded.has("activity")) loadActivity();
   }
 
   function renderUser() {
@@ -277,13 +277,44 @@
     if (state.canManage) loadRecentActions();
   }
 
+  const INACTIVE_DAYS = 7;
+
+  /**
+   * How recently someone was in game, from the Activity data:
+   * state "active" | "inactive" (no game time for INACTIVE_DAYS+ days, or never tracked) | "unknown" (no data).
+   */
+  function gameActivity(member) {
+    const data = state.activity;
+    if (!data?.ok || !Array.isArray(data.people)) return { state: "unknown" };
+    const person = data.people.find(item => item.userId === String(member.roblox_user_id));
+    if (!person) {
+      // Beyond the tracked list the page reads, absence proves nothing.
+      return data.truncated ? { state: "unknown" } : { state: "inactive", lastSeen: null };
+    }
+    const cutoff = Date.now() / 1000 - INACTIVE_DAYS * 86400;
+    return { state: (person.lastSeen || 0) >= cutoff ? "active" : "inactive", lastSeen: person.lastSeen || null };
+  }
+
+  function gameActivityCell(member) {
+    const activity = gameActivity(member);
+    if (activity.state === "unknown") {
+      return state.activity ? '<span class="portal-muted">–</span>' : '<span class="portal-muted">Loading…</span>';
+    }
+    const when = activity.lastSeen ? timeAgo(fromUnix(activity.lastSeen)) : "Never in game";
+    const title = activity.lastSeen ? `Last in game ${formatDateTime(fromUnix(activity.lastSeen))}` : "The game has never tracked this account";
+    return activity.state === "inactive"
+      ? `<span class="game-activity" title="${esc(title)}"><span class="pill pill-suspended">Inactive</span><small>${esc(when)}</small></span>`
+      : `<span class="game-activity" title="${esc(title)}"><span>${esc(when)}</span></span>`;
+  }
+
   function filteredMembers() {
     const query = $("#directory-search").value.trim().toLowerCase();
     const department = $("#directory-department").value;
     const status = $("#directory-status").value;
     return state.members.filter(member => {
       if (department === "__none" ? member.department_id : department && member.department_id !== department) return false;
-      if (status && member.status !== status) return false;
+      if (status === "game-inactive") { if (gameActivity(member).state !== "inactive") return false; }
+      else if (status && member.status !== status) return false;
       if (!query) return true;
       return [member.display_name, member.roblox_username, member.position, member.group_role, member.discord_username, member.department_name]
         .some(value => String(value || "").toLowerCase().includes(query));
@@ -337,6 +368,7 @@
         <td>${deptTag(member.department_name, member.department_color)}</td>
         <td>${rank}</td>
         <td>${statusPill(member.status)}</td>
+        <td>${gameActivityCell(member)}</td>
         ${state.canManage ? `<td><div class="record-flags">${flags.join("") || '<span class="portal-muted">&ndash;</span>'}</div></td>` : ""}
       </tr>`;
     }).join("");
@@ -1225,6 +1257,7 @@
       state.activity = { ok: false, configured: true, error: error.message };
     }
     renderActivity();
+    renderDirectory();
   }
 
   function activitySetup(message) {

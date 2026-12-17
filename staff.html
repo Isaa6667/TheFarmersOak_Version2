@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#23422f">
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/style.css?v=20261217f">
-<link rel="stylesheet" href="/css/portal.css?v=20261217f">
+<link rel="stylesheet" href="/css/style.css?v=20261217g">
+<link rel="stylesheet" href="/css/portal.css?v=20261217g">
 </head>
 <body class="portal-body">
 <a class="skip" href="#main">Skip to content</a>
@@ -116,6 +116,7 @@
             <option value="suspended">Suspended</option>
             <option value="inactive">Inactive</option>
             <option value="terminated">Terminated</option>
+            <option value="game-inactive">Inactive in game (7+ days)</option>
           </select></label>
           <div class="portal-toolbar-actions" data-management hidden>
             <button class="btn ghost" type="button" id="sync-button" title="Sync runs automatically; use this to pick up a rank change straight away">Sync now</button>
@@ -133,6 +134,7 @@
                 <th scope="col">Department</th>
                 <th scope="col">Group rank</th>
                 <th scope="col">Status</th>
+                <th scope="col" title="Inactive = not in game for 7+ days">Game activity</th>
                 <th scope="col" data-management hidden>Record</th>
               </tr></thead>
               <tbody id="directory-body"></tbody>
@@ -258,6 +260,6 @@
 
 <div class="portal-toast" id="portal-toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/portal.js?v=20261217f"></script>
+<script src="/js/portal.js?v=20261217g"></script>
 </body>
 </html>
