@@ -610,6 +610,78 @@ nav.portal-nav {
 .flag-warn { background: #f6dcd5; color: #8b2e22; }
 .rank-low { color: #8b2e22; font-weight: 700; }
 
+/* ---------- Activity ---------- */
+.day-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 190px;
+  padding-top: .5rem;
+}
+
+.day-col, .hour-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.day-col small, .hour-col small {
+  height: 1.2rem;
+  margin-top: .3rem;
+  font-size: .68rem;
+  color: #8a7d66;
+  text-align: center;
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.day-bar {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: var(--greenl);
+  transition: filter .15s;
+}
+
+.day-bar span {
+  display: block;
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: var(--brass);
+}
+
+.day-col:hover .day-bar, .hour-col:hover .day-bar { filter: brightness(1.2); }
+.hour-chart { height: 150px; }
+.hour-chart .day-bar { background: var(--brass); }
+
+.chart-key { display: flex; align-items: center; gap: .4rem; font-size: .85rem; color: #6b6151; }
+.chart-key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-left: .4rem; }
+.key-game { background: var(--greenl); }
+.key-duty { background: var(--brass); }
+
+.live-list { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow-y: auto; }
+
+.live-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem;
+  padding: .55rem 0;
+  border-bottom: 1px dotted #c9bea6;
+}
+
+.live-list li:last-child { border-bottom: 0; }
+.live-list .member-cell { min-width: 0; }
+
+.setup-steps { margin: .5rem 0 0; padding-left: 1.3rem; display: grid; gap: .55rem; }
+.setup-steps code { padding: .05rem .35rem; border-radius: 3px; background: var(--cream2); font-size: .9em; }
+
 /* ---------- Departments ---------- */
 .portal-dept-grid {
   display: grid;

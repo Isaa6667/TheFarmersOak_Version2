@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#23422f">
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/style.css?v=20261217b">
-<link rel="stylesheet" href="/css/portal.css?v=20261217b">
+<link rel="stylesheet" href="/css/style.css?v=20261217c">
+<link rel="stylesheet" href="/css/portal.css?v=20261217c">
 </head>
 <body class="portal-body">
 <a class="skip" href="#main">Skip to content</a>
@@ -25,13 +25,13 @@
       <a class="portal-nav-item" href="#overview" data-view="overview">Overview</a>
       <a class="portal-nav-item" href="#directory" data-view="directory">Staff directory</a>
       <a class="portal-nav-item" href="#departments" data-view="departments">Departments</a>
+      <a class="portal-nav-item" href="#activity" data-view="activity">Activity</a>
 
       <p class="portal-nav-label">Recruitment</p>
       <a class="portal-nav-item" href="#applications" data-view="applications">Applications <span class="portal-nav-count" id="nav-pending" hidden></span></a>
 
       <p class="portal-nav-label">You</p>
       <a class="portal-nav-item" href="#record" data-view="record">My record</a>
-      <a class="portal-nav-item" href="#activity" data-view="activity">Activity</a>
 
       <p class="portal-nav-label" data-management hidden>Management</p>
       <a class="portal-nav-item" href="#audit" data-view="audit" data-management hidden>Audit log</a>
@@ -173,7 +173,16 @@
 
       <!-- Activity -->
       <section class="portal-view" data-view="activity">
-        <article class="portal-panel"><div class="portal-panel-heading"><h2>Staff activity</h2><span id="activity-status-label" class="portal-muted"></span></div><div id="activity-list" class="portal-list"></div></article>
+        <div class="portal-toolbar">
+          <div class="portal-tabs" role="tablist" aria-label="Activity period" id="activity-periods">
+            <button type="button" role="tab" aria-selected="true" data-period="week">Last 7 days</button>
+            <button type="button" role="tab" aria-selected="false" data-period="month">Last 30 days</button>
+            <button type="button" role="tab" aria-selected="false" data-period="all">All time</button>
+          </div>
+          <span id="activity-status-label" class="portal-muted"></span>
+          <div class="portal-toolbar-actions"><button class="btn ghost" type="button" id="activity-refresh">Refresh</button></div>
+        </div>
+        <div id="activity-content"><article class="portal-panel"><p class="portal-muted">Loading activity&hellip;</p></article></div>
       </section>
 
       <!-- Audit -->
@@ -241,6 +250,6 @@
 
 <div class="portal-toast" id="portal-toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/portal.js?v=20261217b"></script>
+<script src="/js/portal.js?v=20261217c"></script>
 </body>
 </html>

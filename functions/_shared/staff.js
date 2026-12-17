@@ -135,6 +135,39 @@ export function presentMember(row, canManage) {
   return member;
 }
 
+export class RobloxCloudError extends Error {}
+
+/** Calls Roblox Open Cloud with ROBLOX_API_KEY. Returns parsed JSON, or null for a 404. */
+export async function robloxCloud(env, path) {
+  if (!env.ROBLOX_API_KEY) {
+    throw new RobloxCloudError("ROBLOX_API_KEY is not set in Cloudflare Pages. Add it as a secret (see STAFF_PORTAL_SETUP.md).");
+  }
+  const response = await fetch(`https://apis.roblox.com${path}`, { headers: { "x-api-key": env.ROBLOX_API_KEY } });
+  if (response.status === 404) return null;
+  if (response.status === 401 || response.status === 403) {
+    throw new RobloxCloudError(`Roblox refused the API key (${response.status}). Check ROBLOX_API_KEY has the permission this needs and is allowed for this group or game.`);
+  }
+  if (!response.ok) throw new RobloxCloudError(`Roblox Open Cloud returned ${response.status}.`);
+  return response.json();
+}
+
+/** Usernames and display names for up to 100 user IDs per request. */
+export async function lookupRobloxUsers(userIds) {
+  const users = new Map();
+  for (let i = 0; i < userIds.length; i += 100) {
+    const response = await fetch("https://users.roblox.com/v1/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userIds: userIds.slice(i, i + 100).map(Number), excludeBannedUsers: false })
+    });
+    if (!response.ok) continue;
+    for (const user of (await response.json()).data || []) {
+      users.set(String(user.id), { username: user.name, displayName: user.displayName || user.name });
+    }
+  }
+  return users;
+}
+
 export async function lookupRobloxUser({ userId, username }) {
   if (userId) {
     const response = await fetch("https://users.roblox.com/v1/users", {

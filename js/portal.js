@@ -35,7 +35,7 @@
     departments: ["People", "Departments"],
     applications: ["Recruitment", "Applications"],
     record: ["You", "My record"],
-    activity: ["You", "Activity"],
+    activity: ["People", "Activity"],
     audit: ["Management", "Audit log"]
   };
   const MANAGEMENT_VIEWS = new Set(["audit"]);
@@ -229,6 +229,8 @@
     renderOverview();
     if (state.canManage) loadRecentActions();
     if (!state.canManage) loadOverviewRecord();
+    // Background load so staff profiles can show time in game; cached server-side for a minute.
+    if (state.canManage && !state.loaded.has("activity")) loadActivity();
   }
 
   function renderUser() {
@@ -468,6 +470,13 @@
       ["Last synced", esc(profile.last_synced_at ? timeAgo(profile.last_synced_at) : "Never")]
     ];
     if (state.canManage) facts.splice(5, 0, ["Discord ID", esc(profile.discord_id || "–")]);
+    const played = state.activity?.people?.find(person => person.userId === String(profile.roblox_user_id));
+    if (played) {
+      facts.push(
+        ["In game (7 days)", `${hm(played.week.game)} <span class="portal-muted">· ${hm(played.week.duty)} on duty</span>`],
+        ["Last in game", esc(played.lastSeen ? timeAgo(fromUnix(played.lastSeen)) : "Never")]
+      );
+    }
 
     const summary = `<section class="drawer-section">
       <h3>Summary</h3>
@@ -1028,29 +1037,155 @@
     }
   }
 
-  async function loadActivity() {
-    const list = $("#activity-list");
+  /* Activity: read from the game's Roblox data stores by /api/staff/activity */
+  const PERIOD_LABELS = { week: "last 7 days", month: "last 30 days", all: "all time" };
+  state.activity = null;
+  state.activityPeriod = "week";
+
+  const hm = seconds => {
+    const minutes = Math.round((seconds || 0) / 60);
+    const hoursPart = Math.floor(minutes / 60);
+    return hoursPart ? `${hoursPart}h ${String(minutes % 60).padStart(2, "0")}m` : `${minutes}m`;
+  };
+  const fromUnix = seconds => seconds ? new Date(seconds * 1000).toISOString() : "";
+
+  async function loadActivity({ fresh = false } = {}) {
     const label = $("#activity-status-label");
-    list.innerHTML = '<p class="portal-muted">Loading activity…</p>';
+    if (!state.activity) $("#activity-content").innerHTML = '<article class="portal-panel"><p class="portal-muted">Loading activity from the game…</p></article>';
+    label.textContent = "Loading…";
     try {
-      const data = await api("/api/staff/activity");
+      state.activity = await api(`/api/staff/activity${fresh ? "?fresh=1" : ""}`);
       state.loaded.add("activity");
-      label.textContent = data.configured ? "Connected to the bot" : "Not connected";
-      if (!data.configured) {
-        list.innerHTML = '<p class="portal-empty">Activity tracking is not connected to the bot yet. Set BOT_API_BASE and BOT_API_TOKEN in Cloudflare Pages.</p>';
-        return;
-      }
-      const records = Array.isArray(data.records) ? data.records : [];
-      list.innerHTML = records.length ? records.map(record => {
-        const fields = Object.entries(record).filter(([key]) => !["name", "roblox_username"].includes(key));
-        return `<article class="app-card"><header><h3>${esc(record.name || record.roblox_username || "Staff member")}</h3></header>
-          <dl>${fields.map(([key, value]) => `<div><dt>${esc(humanise(key))}</dt><dd>${esc(typeof value === "object" ? JSON.stringify(value) : value)}</dd></div>`).join("")}</dl></article>`;
-      }).join("") : '<p class="portal-empty">No activity records returned.</p>';
     } catch (error) {
-      label.textContent = "";
-      list.innerHTML = `<p class="portal-empty">${esc(error.message)}</p>`;
+      state.activity = { ok: false, configured: true, error: error.message };
     }
+    renderActivity();
   }
+
+  function activitySetup(message) {
+    return `<article class="portal-panel">
+      <h2>Connect activity tracking</h2>
+      <p>${esc(message || "Activity is read straight from the game's Roblox data stores, the same data the Discord bot's /activity command uses.")}</p>
+      <ol class="setup-steps">
+        <li>In the <a href="https://create.roblox.com/dashboard/credentials" target="_blank" rel="noopener">Roblox Creator Hub → Open Cloud → API Keys</a>, open the key the bot uses (or make a new one).</li>
+        <li>Make sure it has <strong>universe-datastores.objects:read</strong> for The Farmers Oak experience and <strong>group:read</strong> for the group.</li>
+        <li>In Cloudflare → Workers &amp; Pages → <em>thefarmersoak-version2</em> → Settings → Variables and Secrets, add a <strong>Secret</strong> named <code>ROBLOX_API_KEY</code> with the key.</li>
+        <li>Redeploy (or push any change), then press Refresh here.</li>
+      </ol>
+    </article>`;
+  }
+
+  function renderActivity() {
+    const data = state.activity;
+    const label = $("#activity-status-label");
+    const target = $("#activity-content");
+    $$("#activity-periods [data-period]").forEach(button =>
+      button.setAttribute("aria-selected", String(button.dataset.period === state.activityPeriod)));
+    if (!data) return;
+
+    if (!data.configured || data.ok === false) {
+      label.textContent = data.configured ? "Could not reach Roblox" : "Not connected";
+      target.innerHTML = activitySetup(data.error);
+      return;
+    }
+
+    const period = state.activityPeriod;
+    const people = [...data.people].sort((a, b) => b[period].game - a[period].game || b.rank - a.rank);
+    const active = people.filter(person => person[period].game > 0);
+    const totals = people.reduce((sum, person) => ({
+      game: sum.game + person[period].game,
+      duty: sum.duty + person[period].duty,
+      shifts: sum.shifts + person[period].shifts
+    }), { game: 0, duty: 0, shifts: 0 });
+
+    label.textContent = `Updated ${timeAgo(data.generatedAt)}${data.truncated ? ` · showing ${data.people.length} of ${data.tracked} tracked` : ""}`;
+
+    const live = data.live.length ? data.live.map(player => `<li>
+        <button type="button" class="member-open member-cell" data-open="${esc(player.userId)}">
+          ${avatar({ roblox_user_id: player.userId, avatar_url: player.avatarUrl })}
+          <span><strong>${esc(player.name)}</strong><small>${esc(player.role)}</small></span>
+        </button>
+        ${player.duty ? '<span class="pill pill-active">On duty</span>' : player.team ? '<span class="pill pill-loa">Staff team</span>' : '<span class="pill pill-inactive">In game</span>'}
+      </li>`).join("") : '<li class="portal-muted">No staff in game right now.</li>';
+
+    const maxDay = Math.max(1, ...data.daily.map(day => day.game));
+    const chart = data.daily.map(day => {
+      const date = new Date(`${day.day}T12:00:00`);
+      const title = `${dateFormat.format(date)}: ${hm(day.game)} in game, ${hm(day.duty)} on duty, ${day.people} staff`;
+      return `<div class="day-col" title="${esc(title)}">
+        <div class="day-bar" style="height:${(day.game / maxDay) * 100}%"><span style="height:${day.game ? (day.duty / day.game) * 100 : 0}%"></span></div>
+        <small>${date.getDay() === 1 ? esc(date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) : ""}</small>
+      </div>`;
+    }).join("");
+
+    const maxHour = Math.max(1, ...data.hours);
+    const hourChart = data.hours.map((secs, hour) => `<div class="hour-col" title="${hour}:00 – ${hm(secs)} in the last 30 days">
+      <div class="day-bar" style="height:${(secs / maxHour) * 100}%"></div><small>${hour % 3 === 0 ? hour : ""}</small></div>`).join("");
+
+    const rows = people.length ? people.map((person, index) => {
+      const stats = person[period];
+      return `<tr>
+        <td class="portal-muted">${index + 1}</td>
+        <td><button type="button" class="member-open" data-open="${esc(person.userId)}"><span class="member-cell">${avatar({ roblox_user_id: person.userId, avatar_url: person.avatarUrl })}<span><strong>${esc(person.name)}</strong><small>${esc(person.role)}</small></span></span></button></td>
+        <td><strong>${hm(stats.game)}</strong></td>
+        <td>${hm(stats.duty)}</td>
+        <td>${stats.shifts}</td>
+        <td>${stats.sessions}</td>
+        <td>${stats.daysActive}</td>
+        <td>${person.lastSeen ? `<span title="${esc(formatDateTime(fromUnix(person.lastSeen)))}">${esc(timeAgo(fromUnix(person.lastSeen)))}</span>` : "–"}</td>
+      </tr>`;
+    }).join("") : '<tr><td colspan="8" class="portal-muted">The game has not tracked anyone yet.</td></tr>';
+
+    const weekAgo = Date.now() / 1000 - 7 * 86400;
+    const quiet = data.people.filter(person => (person.lastSeen || 0) < weekAgo)
+      .sort((a, b) => (a.lastSeen || 0) - (b.lastSeen || 0));
+
+    target.innerHTML = `
+      <div class="portal-stats">
+        <article class="portal-stat"><span>Staff in game now</span><strong>${data.live.length}</strong><small>${data.live.filter(player => player.duty).length} on duty</small></article>
+        <article class="portal-stat"><span>Active staff</span><strong>${active.length}</strong><small>of ${people.length} tracked, ${PERIOD_LABELS[period]}</small></article>
+        <article class="portal-stat"><span>Time in game</span><strong>${hm(totals.game)}</strong><small>${active.length ? `${hm(totals.game / active.length)} per active member` : " "}</small></article>
+        <article class="portal-stat"><span>Time on duty</span><strong>${hm(totals.duty)}</strong><small>${totals.shifts} shifts · ${totals.game ? Math.round((totals.duty / totals.game) * 100) : 0}% of time in game</small></article>
+      </div>
+      <div class="portal-columns">
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Last 30 days</h2><span class="chart-key"><i class="key-game"></i>In game <i class="key-duty"></i>On duty</span></div>
+          <div class="day-chart">${chart}</div>
+        </article>
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>In game now</h2><span class="portal-muted">Live from game servers</span></div>
+          <ul class="live-list">${live}</ul>
+        </article>
+      </div>
+      <article class="portal-panel portal-panel-flush">
+        <div class="portal-panel-heading portal-panel-pad"><h2>Leaderboard</h2><span class="portal-muted">${esc(PERIOD_LABELS[period])}</span></div>
+        <div class="portal-table-wrap"><table class="portal-table">
+          <thead><tr><th scope="col">#</th><th scope="col">Staff member</th><th scope="col">In game</th><th scope="col">On duty</th><th scope="col">Shifts</th><th scope="col">Sessions</th><th scope="col">Days active</th><th scope="col">Last seen</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>
+      </article>
+      <div class="portal-columns">
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Busiest hours</h2><span class="portal-muted">UK time, last 30 days</span></div>
+          <div class="day-chart hour-chart">${hourChart}</div>
+        </article>
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Not seen for 7+ days</h2><span class="portal-muted">${quiet.length} staff</span></div>
+          <ul class="live-list">${quiet.length ? quiet.map(person => `<li>
+            <button type="button" class="member-open member-cell" data-open="${esc(person.userId)}">${avatar({ roblox_user_id: person.userId, avatar_url: person.avatarUrl })}<span><strong>${esc(person.name)}</strong><small>${esc(person.role)}</small></span></button>
+            <span class="portal-muted">${person.lastSeen ? esc(timeAgo(fromUnix(person.lastSeen))) : "never"}</span></li>`).join("") : '<li class="portal-muted">Everyone has been in game this week.</li>'}</ul>
+        </article>
+      </div>`;
+  }
+
+  $("#activity-periods").addEventListener("click", event => {
+    const button = event.target.closest("[data-period]");
+    if (!button) return;
+    state.activityPeriod = button.dataset.period;
+    renderActivity();
+  });
+
+  $("#activity-refresh").addEventListener("click", event => withBusy(event.currentTarget, () => loadActivity({ fresh: true })));
 
   async function loadAudit() {
     const body = $("#audit-body");

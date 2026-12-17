@@ -53,14 +53,23 @@ https://thefarmersoak.co.uk/api/auth/roblox/callback
 
 For Cloudflare Pages preview deployments, add the matching preview callback domain in Roblox if it is used.
 
-## Optional bot bridge
+## Roblox Open Cloud key (group sync and activity)
 
-If the Python bot exposes a private/public HTTP API:
+Roblox no longer lets anonymous requests list group members, and game activity lives in the game's
+data stores, so both need an Open Cloud API key. The Discord bot's `ROBLOX_API_KEY` works if it has
+these permissions (Creator Hub > Open Cloud > API Keys):
 
-- `BOT_API_BASE`: base URL of the bot API
-- `BOT_API_TOKEN`: bearer token used by Cloudflare Pages
+- `group:read` for group 972666931 (staff directory sync)
+- `universe-datastores.objects:read` for The Farmers Oak experience (activity)
 
-The portal expects `/activity` under `BOT_API_BASE` and will show the activity card as not configured until this exists.
+Add it as a **Secret** named `ROBLOX_API_KEY` in Pages > Settings > Variables and Secrets.
+Optional overrides: `ROBLOX_UNIVERSE_ID` (default `10774935156`) and `ACTIVITY_DATASTORE`
+(default `FarmersOakActivity_v1`).
+
+The Activity page reads the same data as the bot's `/activity` command, written by the game's
+`ServerScriptService.ActivityTracker`. It shows who is in game now, time in game and on duty,
+shifts, a 30-day chart, busiest hours, and staff not seen for a week. Results are cached for a
+minute; the Refresh button fetches fresh data.
 
 ## Group rank access
 

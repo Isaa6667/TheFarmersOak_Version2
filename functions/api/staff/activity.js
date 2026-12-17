@@ -1,13 +1,156 @@
-import { requireStaff, json } from "../../_shared/session.js";
+import { guard, json, wrap, robloxCloud, RobloxCloudError, avatarUrl } from "../../_shared/staff.js";
 
-export async function onRequestGet({ request, env }) {
-  const result = await requireStaff(request, env);
-  if (result.error) return json({ ok: false, error: result.error }, result.status);
-  if (!env.BOT_API_BASE) return json({ ok: true, configured: false, records: [] });
-  const url = new URL(request.url);
-  const botUrl = `${env.BOT_API_BASE.replace(/\/$/, "")}/activity${url.search}`;
-  const response = await fetch(botUrl, { headers: env.BOT_API_TOKEN ? { Authorization: `Bearer ${env.BOT_API_TOKEN}` } : {} });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) return json({ ok: false, error: "The bot activity service is unavailable." }, 502);
-  return json({ ok: true, configured: true, ...body });
+/*
+ * Staff activity straight from the game's Roblox data stores: the same data the Discord bot's /activity reads.
+ * The game (ServerScriptService.ActivityTracker) writes, in data store FarmersOakActivity_v1:
+ *   index   { ids: [userId, ...] }                         everyone tracked
+ *   u_<id>  { userId, name, rank, role, firstSeen, lastSeen, shifts, sessions,
+ *             total: { game, duty }, days: { "YYYY-MM-DD": { g, d, sh, s, h: { hour: secs } } } }
+ *   live    { servers: { <jobId>: { updated, players: [{ id, name, rank, role, team, duty }] } } }
+ * Needs ROBLOX_API_KEY with universe-datastores.objects:read on that data store.
+ */
+
+const MAX_PEOPLE = 44;     // Cloudflare's free plan allows 50 subrequests per request
+const CACHE_SECONDS = 60;
+const LIVE_STALE = 180;    // seconds: a server's live list older than this is ignored
+const DAYS_SHOWN = 30;
+
+const ukDate = (date = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+
+function daysBack(count) {
+  const out = [];
+  const now = Date.now();
+  for (let i = count - 1; i >= 0; i--) out.push(ukDate(new Date(now - i * 86400000)));
+  return out;
 }
+
+async function readEntry(env, store, key) {
+  const universe = env.ROBLOX_UNIVERSE_ID || "10774935156";
+  const data = await robloxCloud(env,
+    `/cloud/v2/universes/${universe}/data-stores/${encodeURIComponent(store)}/entries/${encodeURIComponent(key)}`);
+  if (!data || data.state === "DELETED") return null;
+  let value = data.value;
+  if (typeof value === "string") { try { value = JSON.parse(value); } catch { return null; } }
+  return value && typeof value === "object" ? value : null;
+}
+
+function summarise(record, since) {
+  const out = { game: 0, duty: 0, shifts: 0, sessions: 0, daysActive: 0 };
+  for (const [day, bucket] of Object.entries(record.days || {})) {
+    if (since && day < since) continue;
+    out.game += bucket.g || 0;
+    out.duty += bucket.d || 0;
+    out.shifts += bucket.sh || 0;
+    out.sessions += bucket.s || 0;
+    if ((bucket.g || 0) > 0) out.daysActive++;
+  }
+  return out;
+}
+
+async function buildActivity(env) {
+  const store = env.ACTIVITY_DATASTORE || "FarmersOakActivity_v1";
+  const [index, live] = await Promise.all([readEntry(env, store, "index"), readEntry(env, store, "live")]);
+  const ids = [...new Set((index?.ids || []).map(String))];
+  const shownIds = ids.slice(0, MAX_PEOPLE);
+
+  const records = (await Promise.all(shownIds.map(id => readEntry(env, store, `u_${id}`).catch(() => null))))
+    .filter(record => record?.userId);
+
+  const days = daysBack(DAYS_SHOWN);
+  const since7 = days[days.length - 7];
+  const since30 = days[0];
+  const daily = Object.fromEntries(days.map(day => [day, { game: 0, duty: 0, people: 0 }]));
+  const hours = new Array(24).fill(0);
+
+  const people = records.map(record => {
+    for (const [day, bucket] of Object.entries(record.days || {})) {
+      if (daily[day]) {
+        daily[day].game += bucket.g || 0;
+        daily[day].duty += bucket.d || 0;
+        if ((bucket.g || 0) > 0) daily[day].people++;
+      }
+      if (day >= since30) {
+        for (const [hour, secs] of Object.entries(bucket.h || {})) {
+          if (/^\d+$/.test(hour) && Number(hour) < 24) hours[Number(hour)] += secs;
+        }
+      }
+    }
+    const all = summarise(record, null);
+    return {
+      userId: String(record.userId),
+      name: record.name || String(record.userId),
+      rank: Number(record.rank || 0),
+      role: record.role || "",
+      firstSeen: record.firstSeen || null,
+      lastSeen: record.lastSeen || null,
+      avatarUrl: avatarUrl(record.userId),
+      week: summarise(record, since7),
+      month: summarise(record, since30),
+      all: {
+        ...all,
+        game: Math.max(all.game, record.total?.game || 0),
+        duty: Math.max(all.duty, record.total?.duty || 0),
+        shifts: Math.max(all.shifts, record.shifts || 0),
+        sessions: Math.max(all.sessions, record.sessions || 0)
+      }
+    };
+  });
+
+  const nowSeconds = Date.now() / 1000;
+  const inGame = new Map();
+  for (const server of Object.values(live?.servers || {})) {
+    if (!server || nowSeconds - (server.updated || 0) > LIVE_STALE) continue;
+    for (const player of server.players || []) {
+      inGame.set(String(player.id), {
+        userId: String(player.id),
+        name: player.name || String(player.id),
+        rank: Number(player.rank || 0),
+        role: player.role || "",
+        team: player.team !== false,
+        duty: Boolean(player.duty),
+        avatarUrl: avatarUrl(player.id)
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    configured: true,
+    generatedAt: new Date().toISOString(),
+    tracked: ids.length,
+    truncated: ids.length > shownIds.length,
+    people: people.sort((a, b) => b.week.game - a.week.game || b.rank - a.rank),
+    live: [...inGame.values()].sort((a, b) => Number(b.duty) - Number(a.duty) || b.rank - a.rank),
+    daily: Object.entries(daily).map(([day, totals]) => ({ day, ...totals })),
+    hours
+  };
+}
+
+export const onRequestGet = wrap(async ({ request, env }) => {
+  const gate = await guard(request, env);
+  if (gate.response) return gate.response;
+  if (!env.ROBLOX_API_KEY) {
+    return json({ ok: true, configured: false, error: "ROBLOX_API_KEY is not set in Cloudflare Pages yet." });
+  }
+
+  const fresh = new URL(request.url).searchParams.get("fresh") === "1";
+  const cache = caches.default;
+  const cacheKey = new Request(new URL("/__cache/staff-activity", request.url).toString());
+  if (!fresh) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return json(await hit.json());
+  }
+
+  let body;
+  try {
+    body = await buildActivity(env);
+  } catch (error) {
+    if (error instanceof RobloxCloudError) return json({ ok: false, configured: true, error: error.message }, 502);
+    throw error;
+  }
+  await cache.put(cacheKey, new Response(JSON.stringify(body), {
+    headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${CACHE_SECONDS}` }
+  }));
+  return json(body);
+});
