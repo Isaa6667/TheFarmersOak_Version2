@@ -1,8 +1,3 @@
 name = "the-farmers-oak"
 pages_build_output_dir = "."
 compatibility_date = "2026-12-17"
-
-[[d1_databases]]
-binding = "DB"
-database_name = "the-farmers-oak"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
