@@ -7,6 +7,7 @@ export async function onRequestGet({ request, env }) {
   }
 
   const state = base64Url(randomBytes(32));
+  const nonce = base64Url(randomBytes(32));
   const verifier = base64Url(randomBytes(32));
   const challenge = await sha256Base64Url(verifier);
   const url = new URL(request.url);
@@ -22,9 +23,10 @@ export async function onRequestGet({ request, env }) {
   authorization.searchParams.set("scope", "openid profile");
   authorization.searchParams.set("response_type", "code");
   authorization.searchParams.set("state", state);
+  authorization.searchParams.set("nonce", nonce);
   authorization.searchParams.set("code_challenge", challenge);
   authorization.searchParams.set("code_challenge_method", "S256");
-  authorization.searchParams.set("prompt", "login consent");
+  authorization.searchParams.set("prompt", "select_account");
 
   const secure = url.protocol === "https:" ? "Secure;" : "";
   const oauthCookie = `tfo_oauth=${encodeURIComponent(`${state}.${verifier}|${returnTo}`)}; HttpOnly; ${secure} SameSite=Lax; Path=/; Max-Age=600`;

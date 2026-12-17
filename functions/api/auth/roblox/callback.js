@@ -4,6 +4,11 @@ export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
+  const oauthError = url.searchParams.get("error");
+
+  if (oauthError) {
+    return Response.redirect(`${url.origin}/staff.html?error=oauth&reason=${encodeURIComponent(oauthError)}`, 302);
+  }
   const oauthCookie = getCookie(request, "tfo_oauth");
 
   if (!code || !state || !oauthCookie) {
