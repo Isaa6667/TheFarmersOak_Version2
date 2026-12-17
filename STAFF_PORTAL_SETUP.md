@@ -10,6 +10,7 @@
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0001_staff_portal.sql
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0002_staff_directory.sql
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0003_portal_state.sql
+npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0005_discord_bot.sql
 ```
 
 All migrations are safe to re-run. `0002` adds the staff directory, departments (with five starter
@@ -88,6 +89,21 @@ overwritten. Add these in Pages > Settings > Variables and Secrets:
 
 Then apply `migrations/0004_note_categories_discord.sql` once (it adds note categories and Bloxlink
 bookkeeping).
+
+## Discord bot link
+
+Every action logged or revoked in the portal is picked up by the Discord bot within about 20 seconds. The bot
+DMs the staff member and posts it in the HR log channel. Management notes are never sent to Discord.
+It works the other way too: `/infraction give`, `/infraction revoke`, accepted appeals, `/staff promote` and
+`/staff demote` show up in the portal. A termination from either side sets the portal status to Terminated.
+
+1. Apply `migrations/0005_discord_bot.sql`.
+2. Make a long random key (`python -c "import secrets; print(secrets.token_urlsafe(48))"`).
+3. Add it as a Secret named `PORTAL_BOT_KEY` in Pages > Settings > Variables and Secrets, then redeploy.
+4. Put the same key in the bot's `.env` as `PORTAL_BOT_KEY` and restart the bot.
+
+New applications are posted by the website itself to `APPLICATION_WEBHOOK_URL`. Add the webhook URL there as a
+Secret. Never commit it: this repository is public, and anyone with the URL can post in that channel.
 
 ## Group rank access
 
