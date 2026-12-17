@@ -10,7 +10,6 @@
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0001_staff_portal.sql
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0002_staff_directory.sql
 npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0003_portal_state.sql
-npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0005_discord_bot.sql
 ```
 
 All migrations are safe to re-run. `0002` adds the staff directory, departments (with five starter
@@ -97,10 +96,9 @@ DMs the staff member and posts it in the HR log channel. Management notes are ne
 It works the other way too: `/infraction give`, `/infraction revoke`, accepted appeals, `/staff promote` and
 `/staff demote` show up in the portal. A termination from either side sets the portal status to Terminated.
 
-1. Apply `migrations/0005_discord_bot.sql`.
-2. Make a long random key (`python -c "import secrets; print(secrets.token_urlsafe(48))"`).
-3. Add it as a Secret named `PORTAL_BOT_KEY` in Pages > Settings > Variables and Secrets, then redeploy.
-4. Put the same key in the bot's `.env` as `PORTAL_BOT_KEY` and restart the bot.
+There is nothing to set up if the website and the bot use the same `ROBLOX_API_KEY`: both work out a private key
+from it. If they use different Roblox keys, set the same `PORTAL_BOT_KEY` (32 or more random characters) as a Secret
+in Pages and in the bot's `.env`. The database tables are made automatically.
 
 New applications are posted by the website itself to `APPLICATION_WEBHOOK_URL`. Add the webhook URL there as a
 Secret. Never commit it: this repository is public, and anyone with the URL can post in that channel.

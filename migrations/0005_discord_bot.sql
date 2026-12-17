@@ -1,4 +1,5 @@
--- Link between the portal and the Discord bot. Apply after 0004. Safe to re-run:
+-- Link between the portal and the Discord bot. The website makes these itself the first
+-- time they are needed, so running this is optional. Safe to re-run:
 --   npx wrangler d1 execute the-farmers-oak --remote --file=migrations/0005_discord_bot.sql
 
 -- Portal actions waiting for the bot to DM the person and log them in Discord.
