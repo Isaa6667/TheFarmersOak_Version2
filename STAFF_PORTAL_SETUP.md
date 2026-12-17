@@ -89,6 +89,20 @@ overwritten. Add these in Pages > Settings > Variables and Secrets:
 Then apply `migrations/0004_note_categories_discord.sql` once (it adds note categories and Bloxlink
 bookkeeping).
 
+## Discord bot link
+
+Every action logged or revoked in the portal is picked up by the Discord bot within about 20 seconds. The bot
+DMs the staff member and posts it in the HR log channel. Management notes are never sent to Discord.
+It works the other way too: `/infraction give`, `/infraction revoke`, accepted appeals, `/staff promote` and
+`/staff demote` show up in the portal. A termination from either side sets the portal status to Terminated.
+
+There is nothing to set up if the website and the bot use the same `ROBLOX_API_KEY`: both work out a private key
+from it. If they use different Roblox keys, set the same `PORTAL_BOT_KEY` (32 or more random characters) as a Secret
+in Pages and in the bot's `.env`. The database tables are made automatically.
+
+New applications are posted by the website itself to `APPLICATION_WEBHOOK_URL`. Add the webhook URL there as a
+Secret. Never commit it: this repository is public, and anyone with the URL can post in that channel.
+
 ## Group rank access
 
 - Roblox rank 30-179: staff portal access

@@ -1,6 +1,7 @@
 import {
   guard, json, wrap, readJson, clean, cleanDate, cleanUserId, audit, nowIso, ACTION_TYPES
 } from "../../_shared/staff.js";
+import { revokeAction, queueDiscord } from "../../_shared/actions.js";
 
 /** GET /api/staff/actions?limit=10 — the most recent actions across all staff, for the overview feed. */
 export const onRequestGet = wrap(async ({ request, env }) => {
@@ -66,6 +67,7 @@ export const onRequestPost = wrap(async ({ request, env }) => {
   await env.DB.batch(statements);
 
   await audit(env, gate.actor, `action.${type}`, userId, `${definition.label} logged for ${profile.roblox_username}`);
+  await queueDiscord(env, "logged", id);
   return json({ ok: true, id, profileChanges: updates }, 201);
 });
 
@@ -81,21 +83,7 @@ export const onRequestPatch = wrap(async ({ request, env }) => {
   if (!action) return json({ ok: false, error: "Action not found." }, 404);
   if (action.status === "revoked") return json({ ok: true });
 
-  const now = nowIso();
-  const reason = clean(data.reason, 500) || null;
-  const statements = [env.DB.prepare(
-    "UPDATE staff_actions SET status = 'revoked', revoked_by = ?, revoked_by_name = ?, revoked_at = ?, revoke_reason = ? WHERE id = ?"
-  ).bind(gate.actor.id, gate.actor.name, now, reason, id)];
-
-  const appliedStatus = ACTION_TYPES[action.action_type]?.status;
-  if (appliedStatus && appliedStatus !== "active") {
-    statements.push(env.DB.prepare(
-      "UPDATE staff_profiles SET status = 'active', updated_at = ?, updated_by = ? WHERE roblox_user_id = ? AND status = ?"
-    ).bind(now, gate.actor.id, action.roblox_user_id, appliedStatus));
-  }
-  await env.DB.batch(statements);
-
-  const label = ACTION_TYPES[action.action_type]?.label || action.action_type;
-  await audit(env, gate.actor, "action.revoked", action.roblox_user_id, `Revoked ${label.toLowerCase()}${reason ? `: ${reason}` : ""}`);
+  await revokeAction(env, gate.actor, action, clean(data.reason, 500) || null);
+  await queueDiscord(env, "revoked", id);
   return json({ ok: true });
 });

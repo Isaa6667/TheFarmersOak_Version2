@@ -111,7 +111,7 @@ export function wrap(handler) {
       const message = String(error?.message || error);
       console.error("Staff API error", message);
       if (/no such table|no such column/i.test(message)) {
-        return json({ ok: false, error: "The staff directory tables are missing. Apply migrations/0002_staff_directory.sql to the D1 database." }, 500);
+        return json({ ok: false, error: "The staff directory tables are missing. Apply every file in migrations/ to the D1 database (see STAFF_PORTAL_SETUP.md)." }, 500);
       }
       return json({ ok: false, error: "Something went wrong on the server." }, 500);
     }
