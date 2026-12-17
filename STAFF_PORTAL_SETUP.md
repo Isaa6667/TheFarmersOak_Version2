@@ -3,7 +3,7 @@
 ## Cloudflare Pages
 
 1. Create a D1 database named `the-farmers-oak`.
-2. Bind it as `DB` in Pages > Settings > Bindings.
+2. Bind it as `DB`. This is done in `wrangler.toml`, which is the Pages config for this project.
 3. Apply `migrations/0001_staff_portal.sql`:
 
 ```powershell
