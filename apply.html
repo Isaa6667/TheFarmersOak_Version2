@@ -9,6 +9,7 @@
   <meta name="theme-color" content="#294333">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/application.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -22,16 +23,17 @@
       </div>
     </section>
 
-    <section class="sec">
-      <div class="wrap">
-        <form id="application-form" action="/api/applications" method="post">
-          <fieldset>
+    <section class="application-section">
+      <div class="application-wrap">
+        <form id="application-form" class="application-form" action="/api/applications" method="post">
+          <fieldset class="track-picker">
             <legend>Which application?</legend>
-            <label><input type="radio" name="applicationType" value="trainee" checked> Trainee - Staff Entry Program</label>
-            <label><input type="radio" name="applicationType" value="management"> Management</label>
+            <label class="track-card"><input type="radio" name="applicationType" value="trainee" checked><span><strong>Trainee</strong><small>Staff Entry Program</small></span></label>
+            <label class="track-card"><input type="radio" name="applicationType" value="management"><span><strong>Management</strong><small>Leadership application</small></span></label>
           </fieldset>
 
-          <h2>About you</h2>
+          <h2 class="application-heading">About you</h2>
+          <div class="application-grid">
           <label>Roblox username
             <input name="robloxUsername" required maxlength="50" autocomplete="nickname">
           </label>
@@ -44,8 +46,9 @@
           <label>Discord user ID
             <input name="discordId" inputmode="numeric" maxlength="20" pattern="[0-9]*" autocomplete="off">
           </label>
+          </div>
 
-          <section id="trainee-fields">
+          <section id="trainee-fields" class="application-questions">
             <h2>Trainee application</h2>
             <label>Why do you want to join the team?
               <textarea name="whyJoin" required minlength="20" maxlength="3000" rows="5"></textarea>
@@ -61,7 +64,7 @@
             </label>
           </section>
 
-          <section id="management-fields" hidden>
+          <section id="management-fields" class="application-questions" hidden>
             <h2>Management application</h2>
             <label>What is your name?
               <textarea name="mg_name" maxlength="3000" rows="3"></textarea>
@@ -101,11 +104,11 @@
           </section>
 
           <input class="hp" name="website" tabindex="-1" autocomplete="off">
-          <label>
+          <label class="consent-row">
             <input type="checkbox" name="consent" required>
             I consent to this application and the details supplied being stored and reviewed for staffing purposes.
           </label>
-          <div class="btnrow">
+          <div class="application-submit">
             <button class="btn" type="submit">Submit application</button>
           </div>
           <p id="application-status" role="status" aria-live="polite"></p>

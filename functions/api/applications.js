@@ -56,6 +56,40 @@ export async function onRequestPost({ request, env }) {
       Number.isInteger(application.activityScore) ? application.activityScore : null,
       application.ageConfirmed, application.answers, new Date().toISOString()).run();
 
+  if (env.APPLICATION_WEBHOOK_URL) {
+    const submittedAt = new Date().toISOString();
+    let webhookSent = false;
+    try {
+      const webhookResponse = await fetch(env.APPLICATION_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: "The Farmers Oak Applications",
+          embeds: [{
+            title: `${application.role} application submitted`,
+            color: applicationType === "management" ? 1761579 : 3556911,
+            fields: [
+              { name: "Roblox", value: application.robloxUsername.slice(0, 1024), inline: true },
+              { name: "Discord", value: application.discordUsername.slice(0, 1024), inline: true },
+              { name: "Discord ID", value: application.discordId || "Not supplied", inline: true },
+              { name: "Timezone", value: application.timezone || "Not supplied", inline: true },
+              { name: "Activity score", value: application.availability || "Not supplied", inline: true },
+              { name: "Application ID", value: id, inline: false }
+            ],
+            footer: { text: "The Farmers Oak Staff Applications" },
+            timestamp: submittedAt
+          }]
+        })
+      });
+      webhookSent = webhookResponse.ok;
+      if (!webhookSent) {
+        console.error("Application webhook failed", webhookResponse.status);
+      }
+    } catch (error) {
+      console.error("Application webhook error", String(error));
+    }
+  }
+
   return json({ ok: true, id });
 }
 

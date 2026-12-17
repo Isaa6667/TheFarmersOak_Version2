@@ -9,6 +9,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const isManagement = type === "management";
     trainee.hidden = isManagement;
     management.hidden = !isManagement;
+    form.querySelectorAll(".track-card").forEach(card => {
+      card.classList.toggle("selected", card.querySelector("input").checked);
+    });
     trainee.querySelectorAll("input, textarea").forEach(field => field.disabled = isManagement);
     management.querySelectorAll("input, textarea").forEach(field => field.disabled = !isManagement);
   };
@@ -17,6 +20,9 @@ document.addEventListener("DOMContentLoaded", () => {
     radio.addEventListener("change", () => setApplicationType(radio.value));
   });
   setApplicationType(form.querySelector('input[name="applicationType"]:checked').value);
+  form.querySelectorAll(".track-card").forEach(card => {
+    card.classList.toggle("selected", card.querySelector("input").checked);
+  });
 
   form.addEventListener("submit", async event => {
     event.preventDefault();

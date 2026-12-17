@@ -18,6 +18,7 @@ Add these in Pages > Settings > Variables and Secrets:
 - `ROBLOX_CLIENT_SECRET`: the replacement OAuth secret, never commit it
 - `SESSION_SECRET`: a long random secret used to sign portal sessions
 - `STAFF_USER_IDS`: optional comma-separated Roblox user IDs with an explicit management override
+- `APPLICATION_WEBHOOK_URL`: optional Discord webhook URL for new staff applications
 - `ROBLOX_GROUP_ID`: `972666931` (defaults automatically if omitted)
 
 The registered OAuth redirect URI must be:
