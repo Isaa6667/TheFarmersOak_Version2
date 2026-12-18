@@ -3,7 +3,11 @@ import { requireStaff, json } from "./session.js";
 export { json };
 
 export const GROUP_ID = "972666931";
+// Who can sign in to the staff portal. Trainees (rank 10) are below this, so they cannot.
 export const STAFF_MIN_RANK = 30;
+// Who is imported into the staff directory. Lower than STAFF_MIN_RANK so management can see and
+// manage trainees (notes, HR actions, departments) even though trainees cannot sign in.
+export const DIRECTORY_MIN_RANK = 10;
 export const MANAGEMENT_MIN_RANK = 180;
 
 export const STATUSES = ["active", "loa", "suspended", "inactive", "terminated"];

@@ -18,18 +18,20 @@ departments), management notes, HR actions and the audit log. `0003` records whe
 ## Staff directory
 
 Once `ROBLOX_API_KEY` is set (see below), the directory syncs itself with the Roblox group: whenever
-anyone opens the portal and the last sync is over 10 minutes old, it imports everyone ranked 30 or above,
+anyone opens the portal and the last sync is over 10 minutes old, it imports everyone ranked 10 or above (trainees included),
 refreshes usernames and ranks, and flags anyone who has dropped below staff rank (never deleted
 automatically). The directory shows when it last synced and any error. **Sync now** forces an immediate
 sync. Staff can also be added by Roblox username.
 
-| Feature | Staff (30-179) | Management (180+) |
-| --- | --- | --- |
-| View directory and departments | Yes (terminated staff hidden) | Yes |
-| Edit profiles, departments, leads | No | Yes |
-| Management notes (pin, edit, delete) | Never sees them, even about themselves | Yes |
-| HR actions (promotion, warning, LOA, suspension, termination, ...) | Sees their own under **My record** | Log and revoke for anyone |
-| Audit log | No | Yes |
+| Feature | Trainee (10-29) | Staff (30-179) | Management (180+) |
+| --- | --- | --- | --- |
+| Sign in to the portal | No | Yes | Yes |
+| Listed in the directory | Yes | Yes | Yes |
+| View directory and departments | No | Yes (terminated staff hidden) | Yes |
+| Edit profiles, departments, leads | No | No | Yes |
+| Management notes (pin, edit, delete) | No | Never sees them, even about themselves | Yes |
+| HR actions (promotion, warning, LOA, suspension, termination, ...) | Can be logged against them | Sees their own under **My record** | Log and revoke for anyone |
+| Audit log | No | No | Yes |
 
 Leave of absence, suspension, termination and reinstatement actions update the member's status
 automatically. Revoking a leave or suspension returns them to Active. Managers cannot log disciplinary

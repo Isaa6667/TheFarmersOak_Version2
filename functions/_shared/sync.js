@@ -1,7 +1,7 @@
 import {
   audit, nowIso, robloxCloud, lookupRobloxUsers, RobloxCloudError,
   bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement,
-  GROUP_ID, STAFF_MIN_RANK, MANAGEMENT_MIN_RANK
+  GROUP_ID, DIRECTORY_MIN_RANK, MANAGEMENT_MIN_RANK
 } from "./staff.js";
 
 const SUBREQUEST_BUDGET = 46;   // of Cloudflare's 50 per request on the free plan
@@ -78,7 +78,7 @@ async function runSync(env, actor) {
   for (const membership of memberships) {
     const userId = String(membership.user || "").split("/").pop();
     const role = roles.get(String(membership.role || "").split("/").pop());
-    if (userId && role && role.rank >= STAFF_MIN_RANK) staff.set(userId, role);
+    if (userId && role && role.rank >= DIRECTORY_MIN_RANK) staff.set(userId, role);
   }
   const existingRows = (await env.DB.prepare("SELECT roblox_user_id, roblox_username, group_rank FROM staff_profiles").all()).results || [];
   const existing = new Map(existingRows.map(row => [String(row.roblox_user_id), row]));
