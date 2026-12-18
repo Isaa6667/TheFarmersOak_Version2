@@ -1,79 +1,101 @@
+/**
+ * GET /api/team — the live management roster, read straight from the Roblox group.
+ *
+ * 1. Lists the group's roles (public API, no key needed).
+ * 2. Keeps roles at or above MIN_RANK (env TEAM_MIN_RANK, default 180).
+ * 3. Lists every member of each of those roles.
+ *
+ * Optional env settings:
+ *   TEAM_MIN_RANK      lowest rank shown (default 180)
+ *   TEAM_HIDE_ROLES    comma-separated role names to leave off, e.g. "Maintenance"
+ *   TEAM_HIDE_USERS    comma-separated Roblox user IDs to leave off (alts, bots)
+ *
+ * The response is cached at the edge for 10 minutes so Roblox isn't hit on every page view.
+ */
 const GROUP_ID = 972666931;
+const CACHE_SECONDS = 600;
 
-export async function onRequestGet({ env }) {
-  const ids = new Set();
-
-  for (const id of String(env.TEAM_USER_IDS || "").split(/[,\s]+/).filter(Boolean)) {
-    ids.add(id);
-  }
-
-  if (env.DB) {
-    try {
-      const result = await env.DB.prepare(
-        "SELECT roblox_user_id FROM staff WHERE active = 1"
-      ).all();
-      for (const row of result.results || []) ids.add(String(row.roblox_user_id));
-    } catch {
-      // The staff table may not exist before its migration is applied.
+function json(body, cacheSeconds) {
+  return new Response(JSON.stringify(body), {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": cacheSeconds ? `public, max-age=60, s-maxage=${cacheSeconds}` : "no-store"
     }
-  }
+  });
+}
 
-  if (!ids.size) {
-    return new Response(JSON.stringify({ ok: true, configured: false, groupId: GROUP_ID, members: [] }), {
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
-    });
+function list(value) {
+  return String(value || "").split(",").map(item => item.trim()).filter(Boolean);
+}
+
+async function robloxJSON(url) {
+  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`Roblox ${response.status} for ${url}`);
+  return response.json();
+}
+
+async function roleMembers(roleId) {
+  const users = [];
+  let cursor = "";
+  // Each page holds up to 100 people; stop after 10 pages as a safety limit.
+  for (let page = 0; page < 10; page++) {
+    const url = `https://groups.roblox.com/v1/groups/${GROUP_ID}/roles/${roleId}/users?limit=100&sortOrder=Asc` +
+      (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
+    const data = await robloxJSON(url);
+    users.push(...(data.data || []));
+    cursor = data.nextPageCursor;
+    if (!cursor) break;
+  }
+  return users;
+}
+
+export async function onRequestGet({ request, env, waitUntil }) {
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(request.url).origin + "/api/team", { method: "GET" });
+  const cached = await cache.match(cacheKey);
+  if (cached) return cached;
+
+  const minRank = Number(env.TEAM_MIN_RANK || 180);
+  const hiddenRoles = new Set(list(env.TEAM_HIDE_ROLES).map(name => name.toLowerCase()));
+  const hiddenUsers = new Set(list(env.TEAM_HIDE_USERS));
+
+  let roles;
+  try {
+    const data = await robloxJSON(`https://groups.roblox.com/v1/groups/${GROUP_ID}/roles`);
+    roles = (data.roles || []).filter(role =>
+      Number(role.rank) >= minRank &&
+      Number(role.memberCount) > 0 &&
+      !hiddenRoles.has(String(role.name).toLowerCase()));
+  } catch (error) {
+    return json({ ok: false, error: "Could not reach the Roblox group right now." }, 0);
   }
 
   const members = [];
-  for (const userId of ids) {
-    try {
-      const [profileResponse, groupResponse] = await Promise.all([
-        fetch("https://users.roblox.com/v1/users", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userIds: [Number(userId)], excludeBannedUsers: false })
-        }),
-        fetch(`https://groups.roblox.com/v2/users/${encodeURIComponent(userId)}/groups/roles`)
-      ]);
+  const seen = new Set();
+  const results = await Promise.allSettled(roles.map(role => roleMembers(role.id)));
 
-      let profile = null;
-      if (profileResponse.ok) {
-        const profileData = await profileResponse.json();
-        profile = (profileData.data || []).find(user => String(user.id) === userId) || null;
-      }
-
-      let role = null;
-      let rank = 0;
-      if (groupResponse.ok) {
-        const groupsData = await groupResponse.json();
-        const membership = (groupsData.data || []).find(item => String(item.group?.id) === String(GROUP_ID));
-        if (membership?.role) {
-          role = membership.role.name;
-          rank = Number(membership.role.rank || 0);
-        }
-      }
-
-      if (rank < 180) continue;
-      const username = profile?.name || "";
-      const displayName = profile?.displayName || username;
+  results.forEach((result, index) => {
+    if (result.status !== "fulfilled") return;
+    const role = roles[index];
+    for (const user of result.value) {
+      const userId = String(user.userId);
+      if (seen.has(userId) || hiddenUsers.has(userId)) continue;
+      seen.add(userId);
       members.push({
         userId,
-        username,
-        displayName,
-        role: role || "Management",
-        rank,
+        username: user.username || "",
+        displayName: user.displayName || user.username || "",
+        role: role.name,
+        rank: Number(role.rank),
         avatarUrl: `/api/avatar?user=${encodeURIComponent(userId)}`
       });
-    } catch {
-      // One unavailable profile or membership lookup should not break the whole roster.
-    }
-  }
-
-  members.sort((a, b) => b.rank - a.rank || a.displayName.localeCompare(b.displayName));
-  return new Response(JSON.stringify({ ok: true, configured: true, groupId: GROUP_ID, members }), {
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "public, max-age=300, s-maxage=900"
     }
   });
+
+  members.sort((a, b) => b.rank - a.rank || a.displayName.localeCompare(b.displayName));
+
+  const allLoaded = results.every(result => result.status === "fulfilled");
+  const response = json({ ok: true, configured: true, groupId: GROUP_ID, minRank, members }, allLoaded ? CACHE_SECONDS : 0);
+  if (allLoaded) waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
 }

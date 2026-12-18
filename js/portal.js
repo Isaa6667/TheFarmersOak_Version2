@@ -346,7 +346,7 @@
       empty.textContent = state.members.length
         ? "No staff match those filters."
         : state.canManage
-          ? "No one is in the directory yet. Everyone ranked 30 or above is imported automatically once Roblox sync is set up (see the note above), or add someone by hand."
+          ? "No one is in the directory yet. Everyone ranked 10 or above (trainees included) is imported automatically once Roblox sync is set up (see the note above), or add someone by hand."
           : "The directory is empty for now.";
       body.innerHTML = "";
       return;

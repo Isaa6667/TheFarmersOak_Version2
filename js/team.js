@@ -10,9 +10,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const members = data.members || [];
     if (!members.length) {
-      status.textContent = data.configured === false
-        ? "Live team sync needs staff user IDs in TEAM_USER_IDS or the staff database."
-        : "No staff members are listed at rank 180 or above.";
+      status.textContent = `No one in the Roblox group is ranked ${data.minRank || 180} or above yet.`;
       return;
     }
 
@@ -29,7 +27,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       </article>
     `).join("");
 
-    status.textContent = `${members.length} staff members synced from Roblox rank 180+.`;
+    status.textContent = `${members.length} team members, live from our Roblox group.`;
   } catch {
     status.textContent = "Showing the saved team while the live Roblox roster is unavailable.";
   }
