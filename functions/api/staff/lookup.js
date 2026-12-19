@@ -1,6 +1,6 @@
 import {
   guard, json, wrap, readJson, clean, cleanUserId, audit, avatarUrl,
-  findRobloxUser, lookupGroupRole, bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement
+  findRobloxUser, lookupGroupRole, bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement, hierarchyCheck
 } from "../../_shared/staff.js";
 
 /**
@@ -50,6 +50,11 @@ export const onRequestPost = wrap(async ({ request, env }) => {
   const data = await readJson(request);
   const userId = cleanUserId(data?.userId);
   if (!userId) return json({ ok: false, error: "Invalid request" }, 400);
+  if (userId === gate.actor.id) {
+    return json({ ok: false, error: "You cannot manage your own Discord link." }, 403);
+  }
+  const hierarchy = await hierarchyCheck(env, gate.actor, userId);
+  if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
   if (!bloxlinkConfigured(env)) {
     return json({ ok: false, error: "Bloxlink is not set up. Add BLOXLINK_API_KEY and DISCORD_GUILD_ID in Cloudflare." }, 400);
   }

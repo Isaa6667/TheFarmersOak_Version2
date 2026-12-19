@@ -589,6 +589,8 @@
   }
 
   function renderProfileTab({ profile }) {
+    const isSelf = profile.roblox_user_id === String(state.me.user.sub);
+    const isAbove = Number(profile.group_rank || 0) > Number(state.me.rank || 0);
     const facts = [
       ["Department", deptTag(profile.department_name, profile.department_color)],
       ["Position", esc(profile.position || "–")],
@@ -617,11 +619,15 @@
       <p class="drawer-links">
         <a href="https://www.roblox.com/users/${encodeURIComponent(profile.roblox_user_id)}/profile" target="_blank" rel="noopener">Roblox profile ↗</a>
         ${profile.discord_id ? `<a href="https://discord.com/users/${encodeURIComponent(profile.discord_id)}" target="_blank" rel="noopener">Discord profile ↗</a>` : ""}
-        ${state.canManage ? `<button type="button" class="link-button" data-find-discord>${profile.discord_id ? "Refresh Discord from Bloxlink" : "Find Discord via Bloxlink"}</button>` : ""}
+        ${state.canManage && !isSelf ? `<button type="button" class="link-button" data-find-discord>${profile.discord_id ? "Refresh Discord from Bloxlink" : "Find Discord via Bloxlink"}</button>` : ""}
       </p>
     </section>`;
 
     if (!state.canManage) return summary;
+    if (isSelf || isAbove) return `${summary}
+    <section class="drawer-section">
+      <p class="portal-muted" style="font-size:.85rem">${isSelf ? "You cannot edit or remove your own staff profile." : "You cannot manage staff ranked above you."}</p>
+    </section>`;
 
     const statusOptions = Object.entries(STATUS_LABELS).map(([value, label]) =>
       `<option value="${value}" ${profile.status === value ? "selected" : ""}>${label}</option>`).join("");
@@ -685,6 +691,8 @@
 
   function renderNotesTab({ notes, actions }) {
     const myId = String(state.me.user.sub);
+    const isSelf = state.member?.profile?.roblox_user_id === myId;
+    const isAbove = Number(state.member?.profile?.group_rank || 0) > Number(state.me.rank || 0);
     const shown = state.noteFilter === "all" ? notes : notes.filter(note => (note.category || "general") === state.noteFilter);
     const counts = notes.reduce((map, note) => ({ ...map, [note.category || "general"]: (map[note.category || "general"] || 0) + 1 }), {});
     const filters = `<div class="portal-tabs note-filters" role="tablist" aria-label="Filter notes">
@@ -701,16 +709,15 @@
           <time datetime="${esc(note.created_at)}" title="${esc(formatDateTime(note.created_at))}">${esc(timeAgo(note.created_at))}</time>
           ${note.updated_at && note.updated_at !== note.created_at ? "<span>· edited</span>" : ""}
           <span class="spacer"></span>
-          <button type="button" class="link-button" data-pin-note="${note.pinned ? 0 : 1}">${note.pinned ? "Unpin" : "Pin"}</button>
-          ${note.created_by === myId ? '<button type="button" class="link-button" data-edit-note>Edit</button>' : ""}
-          <button type="button" class="link-button danger" data-delete-note>Delete</button>
+          ${!isSelf && !isAbove ? `<button type="button" class="link-button" data-pin-note="${note.pinned ? 0 : 1}">${note.pinned ? "Unpin" : "Pin"}</button>` : ""}
+          ${!isSelf && !isAbove && note.created_by === myId ? '<button type="button" class="link-button" data-edit-note>Edit</button>' : ""}
+          ${!isSelf && !isAbove ? '<button type="button" class="link-button danger" data-delete-note>Delete</button>' : ""}
         </div>
         <p data-note-body>${esc(note.body)}</p>
       </article>`).join("") : `<p class="portal-empty">${notes.length ? "No notes in this category." : "No notes yet. Notes are visible to management only."}</p>`;
 
     const categoryOptions = Object.entries(NOTE_CATEGORIES).map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join("");
-    return `<section class="drawer-section">${conductSummary(actions, notes)}</section>
-    <section class="drawer-section">
+    const compose = isSelf || isAbove ? `<section class="drawer-section"><p class="portal-muted" style="font-size:.85rem">${isSelf ? "You cannot add or manage notes on your own record." : "You cannot manage notes for staff ranked above you."}</p></section>` : `<section class="drawer-section">
       <form class="drawer-compose portal-form" id="note-form">
         <div class="portal-form-grid">
           <label>Type of note<select name="category">${categoryOptions}</select></label>
@@ -723,15 +730,19 @@
           <button class="btn" type="submit">Add note</button>
         </div>
       </form>
-    </section>
+    </section>`;
+    return `<section class="drawer-section">${conductSummary(actions, notes)}</section>
+    ${compose}
     <section class="drawer-section"><h3>Notes</h3>${notes.length ? filters : ""}${list}</section>`;
   }
 
-  function renderTimeline(actions, { allowRevoke }) {
+  function renderTimeline(actions, { allowRevoke, canApprove = false }) {
     if (!actions.length) return '<p class="portal-empty">No HR actions on record.</p>';
     return `<div class="timeline">${actions.map(action => {
       const type = ACTION_TYPES[action.action_type] || { label: action.action_type, tone: "neutral" };
       const revoked = action.status === "revoked";
+      const pending = action.status === "pending_approval";
+      const rejected = action.status === "rejected";
       const range = action.expires_at
         ? `${formatDate(action.effective_at)} – ${formatDate(action.expires_at)}`
         : formatDate(action.effective_at || action.created_at);
@@ -741,8 +752,12 @@
         <div class="note-meta">
           <span>Logged by ${esc(action.created_by_name || "Unknown")} · ${esc(formatDate(action.created_at))}</span>
           ${revoked ? `<span class="pill pill-revoked">Revoked${action.revoked_by_name ? ` by ${esc(action.revoked_by_name)}` : ""}</span>` : ""}
+          ${pending ? '<span class="pill">Awaiting Landlord approval</span>' : ""}
+          ${rejected ? `<span class="pill pill-revoked">Rejected${action.reviewed_by_name ? ` by ${esc(action.reviewed_by_name)}` : ""}</span>` : ""}
           <span class="spacer"></span>
-          ${allowRevoke && !revoked ? '<button type="button" class="link-button danger" data-revoke-action>Revoke</button>' : ""}
+          ${allowRevoke && !revoked && !rejected && !pending ? '<button type="button" class="link-button danger" data-revoke-action>Revoke</button>' : ""}
+          ${allowRevoke && (revoked || rejected) ? '<button type="button" class="link-button danger" data-delete-action>Delete permanently</button>' : ""}
+          ${canApprove && pending ? '<button type="button" class="link-button" data-approve-action>Approve</button><button type="button" class="link-button danger" data-reject-action>Reject</button>' : ""}
         </div>
         ${revoked && action.revoke_reason ? `<p class="portal-muted" style="font-size:.88rem">Reason: ${esc(action.revoke_reason)}</p>` : ""}
       </article>`;
@@ -757,8 +772,9 @@
 
   function renderActionsTab({ profile, actions, hrRecords }) {
     const isSelf = profile.roblox_user_id === String(state.me.user.sub);
+    const isAbove = Number(profile.group_rank || 0) > Number(state.me.rank || 0);
     const typeOptions = Object.entries(ACTION_TYPES).map(([value, type]) => `<option value="${value}">${esc(type.label)}</option>`).join("");
-    const compose = state.canManage ? `<section class="drawer-section">
+    const compose = state.canManage && !isSelf && !isAbove ? `<section class="drawer-section">
       <form class="drawer-compose portal-form" id="action-form">
         <div class="portal-form-grid">
           <label>Action<select name="type" required>${typeOptions}</select></label>
@@ -772,13 +788,15 @@
           <label>New department<select name="departmentId">${departmentOptions("", { blank: "Keep current" })}</select></label>
         </div>
         <label>Reason / details<textarea name="details" rows="3" maxlength="2000" required></textarea></label>
-        ${isSelf ? '<p class="portal-muted" style="font-size:.85rem">You cannot log disciplinary actions against yourself.</p>' : ""}
         <p class="portal-muted" style="font-size:.85rem" data-status-hint></p>
         <div class="portal-form-actions"><button class="btn" type="submit">Log action</button></div>
       </form>
-    </section>` : "";
+    </section>` : (isSelf
+      ? '<section class="drawer-section"><p class="portal-muted" style="font-size:.85rem">You cannot log or revoke staff actions on your own record.</p></section>'
+      : (isAbove ? '<section class="drawer-section"><p class="portal-muted" style="font-size:.85rem">You cannot manage staff ranked above you.</p></section>' : ""));
 
-    return `<section class="drawer-section">${conductSummary(actions, state.member?.notes || [])}</section>${compose}<section class="drawer-section"><h3>HR history</h3>${renderTimeline(actions, { allowRevoke: state.canManage })}</section>${renderHrRecords(hrRecords)}`;
+    const canApprove = Number(state.me.rank || 0) >= 255;
+    return `<section class="drawer-section">${conductSummary(actions, state.member?.notes || [])}</section>${compose}<section class="drawer-section"><h3>HR history</h3>${renderTimeline(actions, { allowRevoke: state.canManage && !isSelf && !isAbove, canApprove })}</section>${renderHrRecords(hrRecords)}`;
   }
 
   function syncActionFields() {
@@ -823,8 +841,10 @@
         const body = { userId, type: values.type, details: values.details, effectiveAt: values.effectiveAt };
         if (type.hasEnd && values.expiresAt) body.expiresAt = values.expiresAt;
         if (type.changesRole) { body.position = values.position; body.departmentId = values.departmentId; }
-        await api("/api/staff/actions", { method: "POST", body });
-        toast(`${type.label || "Action"} logged.`);
+        const result = await api("/api/staff/actions", { method: "POST", body });
+        toast(result.pendingApproval
+          ? `${type.label || "Action"} submitted for Landlord approval.`
+          : `${type.label || "Action"} logged.`);
       } else if (form.id === "note-edit-form") {
         await api("/api/staff/notes", { method: "PATCH", body: { id: form.dataset.note, body: values.body, category: values.category } });
         toast("Note updated.");
@@ -886,11 +906,55 @@
         await refreshAll();
       });
     } else if (button.matches("[data-revoke-action]")) {
-      const reason = prompt("Reason for revoking this action (optional):", "");
-      if (reason === null) return;
+      // Inline choice: revoke (kept on record, crossed out) or revoke and delete permanently.
+      const item = button.closest("[data-action]");
+      $$(".revoke-panel", drawer).forEach(panel => panel.replaceWith());
+      item.insertAdjacentHTML("beforeend", `<div class="revoke-panel">
+        <label>Reason for revoking <span class="portal-muted">(optional)</span><input name="revokeReason" maxlength="500"></label>
+        <div class="revoke-choices">
+          <button type="button" class="btn small" data-confirm-revoke="keep">Revoke</button>
+          <button type="button" class="btn danger small" data-confirm-revoke="delete">Revoke and delete permanently</button>
+          <button type="button" class="link-button" data-cancel-revoke>Cancel</button>
+        </div>
+        <p class="portal-muted">Revoking keeps it on their record, crossed out. Deleting removes it completely; only an audit log line remains.</p>
+      </div>`);
+      $("[name=revokeReason]", item).focus();
+    } else if (button.matches("[data-cancel-revoke]")) {
+      button.closest(".revoke-panel").replaceWith();
+    } else if (button.matches("[data-confirm-revoke]")) {
+      const andDelete = button.dataset.confirmRevoke === "delete";
+      if (andDelete && !confirm("Revoke and permanently delete this action? It cannot be recovered.")) return;
+      const reason = $("[name=revokeReason]", button.closest(".revoke-panel")).value;
       await withBusy(button, async () => {
         await api("/api/staff/actions", { method: "PATCH", body: { id: actionId, status: "revoked", reason } });
-        toast("Action revoked.");
+        if (andDelete) await api(`/api/staff/actions?id=${encodeURIComponent(actionId)}`, { method: "DELETE" });
+        toast(andDelete ? "Action revoked and deleted." : "Action revoked.");
+        await openMember(userId);
+        await refreshAll();
+      });
+    } else if (button.matches("[data-delete-action]")) {
+      if (!confirm("Permanently delete this action from their record? It cannot be recovered.")) return;
+      await withBusy(button, async () => {
+        await api(`/api/staff/actions?id=${encodeURIComponent(actionId)}`, { method: "DELETE" });
+        toast("Action deleted permanently.");
+        await openMember(userId);
+        await refreshAll();
+      });
+    } else if (button.matches("[data-approve-action]")) {
+      const reason = prompt("Approval note (optional):", "");
+      if (reason === null) return;
+      await withBusy(button, async () => {
+        await api("/api/staff/actions", { method: "PATCH", body: { id: actionId, status: "approved", reason } });
+        toast("Action approved.");
+        await openMember(userId);
+        await refreshAll();
+      });
+    } else if (button.matches("[data-reject-action]")) {
+      const reason = prompt("Reason for rejecting this action:", "");
+      if (reason === null) return;
+      await withBusy(button, async () => {
+        await api("/api/staff/actions", { method: "PATCH", body: { id: actionId, status: "rejected", reason } });
+        toast("Action rejected.");
         await openMember(userId);
         await refreshAll();
       });
@@ -983,7 +1047,11 @@
     form.color.value = department?.color || "#23422f";
     form.description.value = department?.description || "";
     form.sortOrder.value = department?.sort_order ?? (state.departments.length + 1) * 10;
-    const candidates = state.members.filter(member => member.status !== "terminated")
+    const candidates = state.members.filter(member =>
+      member.status !== "terminated"
+      && member.roblox_user_id !== String(state.me.user.sub)
+      && Number(member.group_rank || 0) <= Number(state.me.rank || 0)
+    )
       .sort((a, b) => memberName(a).localeCompare(memberName(b)));
     $("[data-lead-select]", form).innerHTML = '<option value="">No lead</option>' + candidates.map(member =>
       `<option value="${esc(member.roblox_user_id)}" ${member.roblox_user_id === department?.lead_user_id ? "selected" : ""}>${esc(memberName(member))} (@${esc(member.roblox_username)})</option>`).join("");

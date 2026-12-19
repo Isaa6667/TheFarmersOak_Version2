@@ -1,4 +1,4 @@
-import { guard, json, wrap, readJson, clean, cleanUserId, audit, nowIso, NOTE_CATEGORIES } from "../../_shared/staff.js";
+import { guard, json, wrap, readJson, clean, cleanUserId, audit, nowIso, NOTE_CATEGORIES, hierarchyCheck } from "../../_shared/staff.js";
 
 const category = value => NOTE_CATEGORIES.includes(value) ? value : "general";
 
@@ -11,6 +11,11 @@ export const onRequestPost = wrap(async ({ request, env }) => {
   const userId = cleanUserId(data?.userId);
   const body = clean(data?.body, 4000, { multiline: true });
   if (!userId || body.length < 2) return json({ ok: false, error: "Write a note first." }, 400);
+  if (userId === gate.actor.id) {
+    return json({ ok: false, error: "You cannot add notes to your own record." }, 403);
+  }
+  const hierarchy = await hierarchyCheck(env, gate.actor, userId);
+  if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
 
   const profile = await env.DB.prepare("SELECT roblox_username FROM staff_profiles WHERE roblox_user_id = ?").bind(userId).first();
   if (!profile) return json({ ok: false, error: "Staff member not found." }, 404);
@@ -32,6 +37,11 @@ export const onRequestPatch = wrap(async ({ request, env }) => {
   const id = clean(data?.id, 64);
   const note = id && await env.DB.prepare("SELECT * FROM staff_notes WHERE id = ?").bind(id).first();
   if (!note) return json({ ok: false, error: "Note not found." }, 404);
+  if (note.roblox_user_id === gate.actor.id) {
+    return json({ ok: false, error: "You cannot manage notes on your own record." }, 403);
+  }
+  const hierarchy = await hierarchyCheck(env, gate.actor, note.roblox_user_id);
+  if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
 
   const pinned = "pinned" in data ? (data.pinned ? 1 : 0) : note.pinned;
   let body = note.body;
@@ -55,6 +65,11 @@ export const onRequestDelete = wrap(async ({ request, env }) => {
   const id = clean(new URL(request.url).searchParams.get("id"), 64);
   const note = id && await env.DB.prepare("SELECT roblox_user_id FROM staff_notes WHERE id = ?").bind(id).first();
   if (!note) return json({ ok: false, error: "Note not found." }, 404);
+  if (note.roblox_user_id === gate.actor.id) {
+    return json({ ok: false, error: "You cannot manage notes on your own record." }, 403);
+  }
+  const hierarchy = await hierarchyCheck(env, gate.actor, note.roblox_user_id);
+  if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
 
   await env.DB.prepare("DELETE FROM staff_notes WHERE id = ?").bind(id).run();
   await audit(env, gate.actor, "note.deleted", note.roblox_user_id, "Deleted a note");

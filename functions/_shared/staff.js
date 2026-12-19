@@ -9,6 +9,9 @@ export const STAFF_MIN_RANK = 30;
 // manage trainees (notes, HR actions, departments) even though trainees cannot sign in.
 export const DIRECTORY_MIN_RANK = 10;
 export const MANAGEMENT_MIN_RANK = 180;
+export const GM_MAX_RANK = 180;
+export const PUB_OPS_MIN_RANK = 240;
+export const LANDLORD_MIN_RANK = 255;
 
 export const STATUSES = ["active", "loa", "suspended", "inactive", "terminated"];
 
@@ -86,12 +89,22 @@ export async function guard(request, env, { management = false } = {}) {
     return { response: json({ ok: false, error: "Management access is required for this." }, 403) };
   }
 
+  let actorRank = Number(result.rank || 0);
+  let actorRole = result.groupRole || "";
+  if (!actorRank && result.session?.sub) {
+    const liveRole = await lookupGroupRole(String(result.session.sub), env.ROBLOX_GROUP_ID || GROUP_ID);
+    actorRank = Number(liveRole?.rank || 0);
+    actorRole = liveRole?.name || "";
+  }
+
   return {
     auth: result,
     canManage,
     actor: {
       id: String(result.session.sub),
-      name: result.session.username || result.session.name || "Unknown"
+      name: result.session.username || result.session.name || "Unknown",
+      rank: actorRank,
+      groupRole: actorRole
     }
   };
 }
@@ -257,6 +270,19 @@ export async function lookupGroupRole(userId, groupId = GROUP_ID) {
   } catch {
     return null;
   }
+}
+
+export async function hierarchyCheck(env, actor, targetId) {
+  const [actorRole, targetRole] = await Promise.all([
+    lookupGroupRole(actor.id, env.ROBLOX_GROUP_ID || GROUP_ID),
+    lookupGroupRole(targetId, env.ROBLOX_GROUP_ID || GROUP_ID)
+  ]);
+  const actorRank = Number(actorRole?.rank ?? actor.rank ?? 0);
+  const targetRank = Number(targetRole?.rank ?? 0);
+  if (targetRank > actorRank) {
+    return { ok: false, error: "You cannot manage someone ranked above you." };
+  }
+  return { ok: true, actorRank, targetRank };
 }
 
 /** Roblox user by id or username: the public API first, then Open Cloud (Roblox often refuses Cloudflare). */

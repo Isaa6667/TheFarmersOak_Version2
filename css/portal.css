@@ -1126,3 +1126,16 @@ dialog { color: var(--ink); }
 /* Game activity column */
 .game-activity { display: grid; gap: .15rem; justify-items: start; white-space: nowrap; }
 .game-activity small { color: #8a7d66; font-size: .8rem; white-space: nowrap; }
+
+/* Revoke / delete choice inside a timeline entry */
+.revoke-panel {
+  margin-top: .7rem;
+  padding: .8rem .9rem;
+  border: 1px solid #e3b8ad;
+  border-radius: 5px;
+  background: #fbefeb;
+}
+
+.revoke-panel label { margin-bottom: .6rem; }
+.revoke-panel p { margin: .55rem 0 0; font-size: .82rem; }
+.revoke-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; }

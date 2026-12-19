@@ -1,7 +1,7 @@
 import {
   guard, json, wrap, readJson, clean, cleanDate, cleanUserId, audit, nowIso,
   STATUSES, MEMBER_SELECT, presentMember, findRobloxUser, lookupGroupRole,
-  bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement
+  bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement, hierarchyCheck
 } from "../../_shared/staff.js";
 import { claimSync, syncDirectory, lastSyncResult, AUTO_SYNC_MINUTES } from "../../_shared/sync.js";
 
@@ -83,6 +83,11 @@ export const onRequestPost = wrap(async ({ request, env }) => {
 
   const user = await findRobloxUser(env, { userId, username });
   if (!user) return json({ ok: false, error: "That Roblox account could not be found." }, 404);
+  if (user.id === gate.actor.id) {
+    return json({ ok: false, error: "You cannot manage your own directory entry." }, 403);
+  }
+  const hierarchy = await hierarchyCheck(env, gate.actor, user.id);
+  if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
 
   const existing = await env.DB.prepare("SELECT roblox_user_id FROM staff_profiles WHERE roblox_user_id = ?").bind(user.id).first();
   if (existing) return json({ ok: false, error: `${user.username} is already in the directory.`, userId: user.id }, 409);
@@ -133,6 +138,11 @@ export const onRequestPatch = wrap(async ({ request, env }) => {
   const data = await readJson(request);
   const userId = cleanUserId(data?.userId);
   if (!userId) return json({ ok: false, error: "Invalid request" }, 400);
+  if (userId === gate.actor.id) {
+    return json({ ok: false, error: "You cannot edit your own directory entry." }, 403);
+  }
+  const hierarchy = await hierarchyCheck(env, gate.actor, userId);
+  if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
 
   const profile = await env.DB.prepare("SELECT * FROM staff_profiles WHERE roblox_user_id = ?").bind(userId).first();
   if (!profile) return json({ ok: false, error: "Staff member not found." }, 404);
@@ -164,6 +174,11 @@ export const onRequestDelete = wrap(async ({ request, env }) => {
   if (gate.response) return gate.response;
   const userId = cleanUserId(new URL(request.url).searchParams.get("user"));
   if (!userId) return json({ ok: false, error: "Invalid request" }, 400);
+  if (userId === gate.actor.id) {
+    return json({ ok: false, error: "You cannot remove yourself from the directory." }, 403);
+  }
+  const hierarchy = await hierarchyCheck(env, gate.actor, userId);
+  if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
 
   const profile = await env.DB.prepare("SELECT roblox_username FROM staff_profiles WHERE roblox_user_id = ?").bind(userId).first();
   if (!profile) return json({ ok: false, error: "Staff member not found." }, 404);

@@ -1,4 +1,4 @@
-import { guard, json, wrap, readJson, clean, cleanColor, cleanUserId, audit, nowIso } from "../../_shared/staff.js";
+import { guard, json, wrap, readJson, clean, cleanColor, cleanUserId, audit, nowIso, hierarchyCheck } from "../../_shared/staff.js";
 
 const SELECT = `SELECT d.*, p.roblox_username AS lead_username, p.display_name AS lead_display_name,
   (SELECT COUNT(*) FROM staff_profiles m WHERE m.department_id = d.id AND m.status != 'terminated') AS member_count
@@ -37,6 +37,13 @@ export const onRequestPost = wrap(async ({ request, env }) => {
   if (!data) return json({ ok: false, error: "Invalid request" }, 400);
   const department = await readDepartment(env, data);
   if (department.error) return json({ ok: false, error: department.error }, 400);
+  if (department.lead_user_id === gate.actor.id) {
+    return json({ ok: false, error: "You cannot assign yourself as department lead." }, 403);
+  }
+  if (department.lead_user_id) {
+    const hierarchy = await hierarchyCheck(env, gate.actor, department.lead_user_id);
+    if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
+  }
 
   const id = `dept-${crypto.randomUUID().slice(0, 8)}`;
   try {
@@ -60,6 +67,13 @@ export const onRequestPatch = wrap(async ({ request, env }) => {
   if (!existing) return json({ ok: false, error: "Department not found." }, 404);
   const department = await readDepartment(env, data);
   if (department.error) return json({ ok: false, error: department.error }, 400);
+  if (department.lead_user_id === gate.actor.id) {
+    return json({ ok: false, error: "You cannot assign yourself as department lead." }, 403);
+  }
+  if (department.lead_user_id) {
+    const hierarchy = await hierarchyCheck(env, gate.actor, department.lead_user_id);
+    if (!hierarchy.ok) return json({ ok: false, error: hierarchy.error }, 403);
+  }
 
   try {
     await env.DB.prepare(
