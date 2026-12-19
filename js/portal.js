@@ -36,9 +36,15 @@
     applications: ["Recruitment", "Applications"],
     record: ["You", "My record"],
     activity: ["People", "Activity"],
+    rota: ["Workspace", "Shift rota"],
+    documents: ["Workspace", "Documents"],
+    leave: ["You", "Leave requests"],
+    settings: ["You", "Settings"],
+    moderation: ["Moderation", "Game bans"],
+    reports: ["Management", "Reports"],
     audit: ["Management", "Audit log"]
   };
-  const MANAGEMENT_VIEWS = new Set(["audit"]);
+  const MANAGEMENT_VIEWS = new Set(["audit", "reports"]);
   const MANAGEMENT_RANK = 180;
 
   const state = {
@@ -168,6 +174,7 @@
     const name = location.hash.replace("#", "");
     if (!VIEWS[name]) return "overview";
     if (MANAGEMENT_VIEWS.has(name) && !state.canManage) return "overview";
+    if (name === "moderation" && state.settings && !canModerate()) return "overview";
     return name;
   }
 
@@ -192,6 +199,12 @@
     if (name === "record" && !state.loaded.has("record")) loadRecord();
     if (name === "activity" && !state.loaded.has("activity")) loadActivity();
     if (name === "audit") loadAudit();
+    if (name === "rota") loadRota();
+    if (name === "documents" && !state.loaded.has("documents")) loadDocuments();
+    if (name === "leave") loadLeave();
+    if (name === "settings") renderSettings();
+    if (name === "moderation") loadModeration();
+    if (name === "reports") loadReports();
   }
 
   /* ------------------------------------------------------------------
@@ -223,10 +236,13 @@
     $$("[data-staff-only]").forEach(element => { element.hidden = state.canManage; });
     renderUser();
     $("#portal-content").hidden = false;
+    state.settingsReady = loadSettings();
     showView();
 
-    await Promise.all([loadDirectory(), loadApplications()]);
+    await Promise.all([loadDirectory(), loadApplications(), state.settingsReady]);
+    if (currentView() === "settings") renderSettings();
     renderOverview();
+    loadLeaveCount();
     if (state.canManage) loadRecentActions();
     if (!state.canManage) loadOverviewRecord();
     // Background load for the directory's game activity column and profiles; cached server-side for a minute.
@@ -277,11 +293,11 @@
     if (state.canManage) loadRecentActions();
   }
 
-  const INACTIVE_DAYS = 7;
+  const inactiveDays = () => state.settings?.inactiveDays || 7;
 
   /**
    * How recently someone was in game, from the Activity data:
-   * state "active" | "inactive" (no game time for INACTIVE_DAYS+ days, or never tracked) | "unknown" (no data).
+   * state "active" | "inactive" (no game time for inactiveDays()+ days, or never tracked) | "unknown" (no data).
    */
   function gameActivity(member) {
     const data = state.activity;
@@ -291,7 +307,7 @@
       // Beyond the tracked list the page reads, absence proves nothing.
       return data.truncated ? { state: "unknown" } : { state: "inactive", lastSeen: null };
     }
-    const cutoff = Date.now() / 1000 - INACTIVE_DAYS * 86400;
+    const cutoff = Date.now() / 1000 - inactiveDays() * 86400;
     return { state: (person.lastSeen || 0) >= cutoff ? "active" : "inactive", lastSeen: person.lastSeen || null };
   }
 
@@ -1402,8 +1418,8 @@
       </tr>`;
     }).join("") : '<tr><td colspan="8" class="portal-muted">The game has not tracked anyone yet.</td></tr>';
 
-    const weekAgo = Date.now() / 1000 - 7 * 86400;
-    const quiet = data.people.filter(person => (person.lastSeen || 0) < weekAgo)
+    const quietCutoff = Date.now() / 1000 - inactiveDays() * 86400;
+    const quiet = data.people.filter(person => (person.lastSeen || 0) < quietCutoff)
       .sort((a, b) => (a.lastSeen || 0) - (b.lastSeen || 0));
 
     target.innerHTML = `
@@ -1436,10 +1452,10 @@
           <div class="day-chart hour-chart">${hourChart}</div>
         </article>
         <article class="portal-panel">
-          <div class="portal-panel-heading"><h2>Not seen for 7+ days</h2><span class="portal-muted">${quiet.length} staff</span></div>
+          <div class="portal-panel-heading"><h2>Not seen for ${inactiveDays()}+ days</h2><span class="portal-muted">${quiet.length} staff</span></div>
           <ul class="live-list">${quiet.length ? quiet.map(person => `<li>
             <button type="button" class="member-open member-cell" data-open="${esc(person.userId)}">${avatar({ roblox_user_id: person.userId, avatar_url: person.avatarUrl })}<span><strong>${esc(person.name)}</strong><small>${esc(person.role)}</small></span></button>
-            <span class="portal-muted">${person.lastSeen ? esc(timeAgo(fromUnix(person.lastSeen))) : "never"}</span></li>`).join("") : '<li class="portal-muted">Everyone has been in game this week.</li>'}</ul>
+            <span class="portal-muted">${person.lastSeen ? esc(timeAgo(fromUnix(person.lastSeen))) : "never"}</span></li>`).join("") : '<li class="portal-muted">Everyone has been in game recently.</li>'}</ul>
         </article>
       </div>`;
   }
@@ -1466,6 +1482,788 @@
     } catch (error) {
       body.innerHTML = `<tr><td colspan="3" class="portal-muted">${esc(error.message)}</td></tr>`;
     }
+  }
+
+  /* ------------------------------------------------------------------
+     Shared bits for the newer pages
+     ------------------------------------------------------------------ */
+  const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const dayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const shortDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+  const pad = number => String(number).padStart(2, "0");
+  const ymd = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const hhmm = date => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+
+  function formFail(form, message) {
+    const error = $(".portal-form-error", form);
+    error.textContent = message;
+    error.hidden = !message;
+  }
+
+  async function submitForm(form, task) {
+    formFail(form, "");
+    const button = $('[type="submit"]', form);
+    if (button) button.disabled = true;
+    try { return await task(); }
+    catch (error) { formFail(form, error.message); return undefined; }
+    finally { if (button) button.disabled = false; }
+  }
+
+  const activeMembers = () => state.members
+    .filter(member => member.status !== "terminated" && Number(member.group_rank ?? 1) > 0)
+    .sort((a, b) => memberName(a).localeCompare(memberName(b)));
+
+  const personButton = (userId, name, sub = "") => `<button type="button" class="member-open member-cell" data-open="${esc(userId)}">
+      ${avatar({ roblox_user_id: userId })}<span><strong>${esc(name || `User ${userId}`)}</strong>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>`;
+
+  /* ------------------------------------------------------------------
+     Settings
+     ------------------------------------------------------------------ */
+  state.settings = null;
+  const canModerate = () => state.canManage || Number(state.me?.rank || 0) >= (state.settings?.moderationRank || MANAGEMENT_RANK);
+
+  async function loadSettings() {
+    try {
+      const data = await api("/api/staff/settings");
+      state.settings = data.settings;
+      state.settingsProfile = data.profile;
+      if (data.rank) state.me.rank = data.rank;
+    } catch {
+      state.settings = null;
+    }
+    state.settingsLoaded = true;
+    applySettings();
+  }
+
+  function applySettings() {
+    $$("[data-moderation]").forEach(element => { element.hidden = !canModerate(); });
+    const option = $('#directory-status option[value="game-inactive"]');
+    if (option) option.textContent = `Inactive in game (${inactiveDays()}+ days)`;
+    const header = $("#directory-table th[title]");
+    if (header) header.title = `Inactive = not in game for ${inactiveDays()}+ days`;
+    if (location.hash === "#moderation" && !canModerate()) showView();
+    if (currentView() === "settings") renderSettings();
+  }
+
+  function rankOptions(selected) {
+    const ranks = new Map();
+    for (const member of state.members) {
+      const rank = Number(member.group_rank || 0);
+      if (rank > 0 && !ranks.has(rank)) ranks.set(rank, member.group_role || `Rank ${rank}`);
+    }
+    if (!ranks.has(Number(selected))) ranks.set(Number(selected), "");
+    return [...ranks.entries()].sort((a, b) => a[0] - b[0]).map(([rank, role]) =>
+      `<option value="${rank}" ${rank === Number(selected) ? "selected" : ""}>${role ? `${esc(role)} (${rank})` : `Rank ${rank}`} and above</option>`).join("");
+  }
+
+  function renderSettings() {
+    if (!state.settingsLoaded) return;
+    const profileForm = $("#profile-settings-form");
+    const profile = state.settingsProfile;
+    $$("input, textarea, button", profileForm).forEach(element => { element.disabled = !profile; });
+    formFail(profileForm, profile ? "" : "You are not in the staff directory yet. The next Roblox group sync will add you.");
+    if (profile) {
+      profileForm.displayName.value = profile.display_name || "";
+      profileForm.timezone.value = profile.timezone || "";
+      profileForm.discordUsername.value = profile.discord_username || "";
+      profileForm.bio.value = profile.bio || "";
+      if (!profile.timezone) profileForm.timezone.placeholder = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London";
+    }
+
+    if (!state.canManage || !state.settings) return;
+    const form = $("#portal-settings-form");
+    for (const [key, value] of Object.entries(state.settings)) {
+      const field = form.elements[key];
+      if (!field) continue;
+      if (field.type === "checkbox") field.checked = Boolean(value);
+      else if (field.matches("[data-rank-select]")) field.innerHTML = rankOptions(value);
+      else field.value = value;
+    }
+  }
+
+  $("#profile-settings-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    submitForm(form, async () => {
+      await api("/api/staff/settings", {
+        method: "PATCH",
+        body: {
+          displayName: form.displayName.value,
+          timezone: form.timezone.value,
+          discordUsername: form.discordUsername.value,
+          bio: form.bio.value
+        }
+      });
+      toast("Your details are saved.");
+      state.loaded.delete("record");
+      await Promise.all([loadSettings(), loadDirectory()]);
+      renderSettings();
+    });
+  });
+
+  $("#portal-settings-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const settings = {};
+    for (const key of Object.keys(state.settings || {})) {
+      const field = form.elements[key];
+      if (field) settings[key] = field.type === "checkbox" ? field.checked : Number(field.value);
+    }
+    submitForm(form, async () => {
+      const data = await api("/api/staff/settings", { method: "PUT", body: { settings } });
+      state.settings = data.settings;
+      applySettings();
+      renderSettings();
+      renderDirectory();
+      if (state.activity) renderActivity();
+      toast("Portal settings saved.");
+    });
+  });
+
+  /* ------------------------------------------------------------------
+     Shift rota
+     ------------------------------------------------------------------ */
+  state.rotaWeek = 0;
+  state.rota = null;
+  let rotaRequest = 0;
+
+  function weekStart(offset = 0) {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - ((date.getDay() + 6) % 7) + offset * 7);
+    return date;
+  }
+
+  async function loadRota() {
+    const start = weekStart(state.rotaWeek);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 7);
+    const last = new Date(end);
+    last.setDate(last.getDate() - 1);
+    $("#rota-range").textContent = `${shortDate.format(start)} – ${dateFormat.format(last)}`;
+    $("#rota-status").textContent = "Loading…";
+    const request = ++rotaRequest;
+    try {
+      const data = await api(`/api/staff/rota?from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(end.toISOString())}`);
+      if (request !== rotaRequest) return;
+      state.rota = { ...data, start };
+      $("#rota-status").textContent = "";
+    } catch (error) {
+      if (request !== rotaRequest) return;
+      state.rota = null;
+      $("#rota-status").textContent = "";
+      $("#rota-grid").innerHTML = `<article class="portal-panel"><p class="portal-muted">${esc(error.message)}</p></article>`;
+      $("#rota-mine").innerHTML = "";
+      return;
+    }
+    renderRota();
+  }
+
+  function shiftCard(shift) {
+    const { me, canEdit, signupsOpen } = state.rota;
+    const start = new Date(shift.starts_at);
+    const end = new Date(shift.ends_at);
+    const cancelled = shift.status === "cancelled";
+    const signedUp = shift.signups.some(person => person.userId === me);
+    const hosting = shift.host_id === me;
+    const over = end.getTime() < Date.now();
+    const full = shift.slots && shift.signups.length >= shift.slots;
+    const count = shift.slots ? `${shift.signups.length}/${shift.slots} staff` : `${shift.signups.length} staff`;
+    let action = "";
+    if (!cancelled && !over && !hosting) {
+      if (signedUp) action = `<button class="btn ghost small" type="button" data-shift-signup="${esc(shift.id)}" data-join="0">Drop out</button>`;
+      else if ((signupsOpen || canEdit) && !full) action = `<button class="btn small" type="button" data-shift-signup="${esc(shift.id)}" data-join="1">Sign up</button>`;
+      else if (full) action = '<span class="portal-muted">Full</span>';
+    }
+    return `<article class="shift-card${cancelled ? " is-cancelled" : ""}${signedUp || hosting ? " is-mine" : ""}${over ? " is-over" : ""}">
+      <header><strong>${esc(timeFormat.format(start))} – ${esc(timeFormat.format(end))}</strong>${cancelled ? '<span class="pill pill-rejected">Cancelled</span>' : hosting ? '<span class="pill pill-active">Hosting</span>' : signedUp ? '<span class="pill pill-active">Signed up</span>' : ""}</header>
+      <h3>${esc(shift.title)}</h3>
+      <p class="shift-host">${shift.host_id ? `Host: <button type="button" class="link-button" data-open="${esc(shift.host_id)}">${esc(shift.host_name || "Unknown")}</button>` : '<span class="shift-nohost">No host yet</span>'}</p>
+      ${shift.notes ? `<p class="shift-notes">${esc(shift.notes)}</p>` : ""}
+      <p class="shift-staff" title="${esc(shift.signups.map(person => person.name).join(", "))}">${esc(count)}${shift.signups.length ? `: ${esc(shift.signups.slice(0, 4).map(person => person.name).join(", "))}${shift.signups.length > 4 ? "…" : ""}` : ""}</p>
+      ${action || canEdit ? `<div class="shift-actions">${action}${canEdit ? `<button class="link-button" type="button" data-edit-shift="${esc(shift.id)}">Edit</button>` : ""}</div>` : ""}
+    </article>`;
+  }
+
+  function renderRota() {
+    const rota = state.rota;
+    if (!rota) return;
+    $("#rota-edit-actions").hidden = !rota.canEdit;
+    const todayKey = ymd(new Date());
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const day = new Date(rota.start);
+      day.setDate(day.getDate() + i);
+      days.push(day);
+    }
+    $("#rota-grid").innerHTML = days.map(day => {
+      const key = ymd(day);
+      const shifts = rota.shifts.filter(shift => ymd(new Date(shift.starts_at)) === key);
+      return `<section class="rota-day${key === todayKey ? " is-today" : ""}" aria-label="${esc(dayFormat.format(day))}">
+        <header><span>${esc(day.toLocaleDateString("en-GB", { weekday: "long" }))}<small>${esc(shortDate.format(day))}</small></span>
+          ${rota.canEdit ? `<button type="button" class="rota-add" data-add-shift="${key}" aria-label="Add a shift on ${esc(dayFormat.format(day))}">+</button>` : ""}</header>
+        ${shifts.length ? shifts.map(shiftCard).join("") : '<p class="rota-empty">No shifts</p>'}
+      </section>`;
+    }).join("");
+
+    const mine = rota.shifts.filter(shift => shift.status !== "cancelled"
+      && (shift.host_id === rota.me || shift.signups.some(person => person.userId === rota.me)));
+    $("#rota-mine").innerHTML = mine.length
+      ? `<p class="portal-sync-status rota-mine">You are on ${mine.length} shift${mine.length === 1 ? "" : "s"} this week: ${mine.map(shift =>
+        `<strong>${esc(dayFormat.format(new Date(shift.starts_at)))} ${esc(timeFormat.format(new Date(shift.starts_at)))}</strong> ${esc(shift.title)}${shift.host_id === rota.me ? " (hosting)" : ""}`).join(" · ")}</p>`
+      : "";
+    const unhosted = rota.shifts.filter(shift => shift.status !== "cancelled" && !shift.host_id && new Date(shift.ends_at) > new Date()).length;
+    $("#rota-status").textContent = `${rota.shifts.length} shift${rota.shifts.length === 1 ? "" : "s"}${unhosted ? ` · ${unhosted} need a host` : ""} · times in your timezone`;
+  }
+
+  $(".rota-nav").addEventListener("click", event => {
+    const button = event.target.closest("[data-week]");
+    if (!button) return;
+    const step = Number(button.dataset.week);
+    state.rotaWeek = step === 0 ? 0 : state.rotaWeek + step;
+    loadRota();
+  });
+
+  $("#rota-grid").addEventListener("click", event => {
+    const signup = event.target.closest("[data-shift-signup]");
+    if (signup) {
+      const join = signup.dataset.join === "1";
+      withBusy(signup, async () => {
+        await api("/api/staff/rota", { method: "PATCH", body: { id: signup.dataset.shiftSignup, signup: join } });
+        toast(join ? "You are signed up." : "You have dropped out of that shift.");
+        await loadRota();
+      });
+      return;
+    }
+    const edit = event.target.closest("[data-edit-shift]");
+    if (edit) { openShiftDialog(state.rota.shifts.find(shift => shift.id === edit.dataset.editShift)); return; }
+    const add = event.target.closest("[data-add-shift]");
+    if (add) openShiftDialog(null, add.dataset.addShift);
+  });
+
+  const shiftDialog = $("#shift-dialog");
+  const shiftForm = $("#shift-form");
+
+  function openShiftDialog(shift, dateKey) {
+    shiftForm.reset();
+    formFail(shiftForm, "");
+    $("#shift-dialog-title").textContent = shift ? "Edit shift" : "Add shift";
+    $$("[data-create-only]", shiftForm).forEach(element => { element.hidden = Boolean(shift); });
+    $$("[data-edit-only]", shiftForm).forEach(element => { element.hidden = !shift; });
+    shiftForm.hostId.innerHTML = '<option value="">No host yet</option>' + activeMembers().map(member =>
+      `<option value="${esc(member.roblox_user_id)}">${esc(memberName(member))} · ${esc(member.group_role || "Staff")}</option>`).join("");
+    shiftForm.id.value = shift?.id || "";
+    if (shift) {
+      const start = new Date(shift.starts_at);
+      const end = new Date(shift.ends_at);
+      shiftForm.title.value = shift.title;
+      shiftForm.date.value = ymd(start);
+      shiftForm.start.value = hhmm(start);
+      shiftForm.end.value = hhmm(end);
+      shiftForm.hostId.value = shift.host_id || "";
+      shiftForm.slots.value = shift.slots || 0;
+      shiftForm.notes.value = shift.notes || "";
+      shiftForm.cancelled.checked = shift.status === "cancelled";
+      $("#shift-signups").innerHTML = shift.signups.length
+        ? `<p class="shift-signup-label">Signed up</p><ul class="shift-signup-list">${shift.signups.map(person =>
+          `<li>${esc(person.name)} <button type="button" class="link-button danger" data-remove-signup="${esc(person.userId)}">Remove</button></li>`).join("")}</ul>`
+        : '<p class="portal-muted">Nobody has signed up yet.</p>';
+    } else {
+      shiftForm.date.value = dateKey || ymd(new Date());
+      shiftForm.start.value = "18:00";
+      shiftForm.end.value = "20:00";
+      $("#shift-signups").innerHTML = "";
+    }
+    shiftDialog.showModal();
+  }
+
+  $("#add-shift-button").addEventListener("click", () => openShiftDialog(null));
+
+  shiftForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const start = new Date(`${shiftForm.date.value}T${shiftForm.start.value}`);
+    const end = new Date(`${shiftForm.date.value}T${shiftForm.end.value}`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) { formFail(shiftForm, "Choose a date and times."); return; }
+    if (end <= start) end.setDate(end.getDate() + 1); // runs past midnight
+    const id = shiftForm.id.value;
+    const body = {
+      title: shiftForm.title.value,
+      startsAt: start.toISOString(),
+      endsAt: end.toISOString(),
+      hostId: shiftForm.hostId.value,
+      slots: Number(shiftForm.slots.value) || 0,
+      notes: shiftForm.notes.value
+    };
+    if (id) Object.assign(body, { id, status: shiftForm.cancelled.checked ? "cancelled" : "scheduled" });
+    else body.repeatWeeks = Number(shiftForm.repeatWeeks.value) || 0;
+    submitForm(shiftForm, async () => {
+      await api("/api/staff/rota", { method: id ? "PATCH" : "POST", body });
+      shiftDialog.close();
+      toast(id ? "Shift updated." : body.repeatWeeks ? `${body.repeatWeeks + 1} weekly shifts added.` : "Shift added.");
+      await loadRota();
+    });
+  });
+
+  $("#shift-delete").addEventListener("click", event => {
+    const id = shiftForm.id.value;
+    if (!id || !confirm("Delete this shift? Anyone signed up is removed too. To keep it on the rota, tick Cancelled instead.")) return;
+    withBusy(event.currentTarget, async () => {
+      await api(`/api/staff/rota?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      shiftDialog.close();
+      toast("Shift deleted.");
+      await loadRota();
+    });
+  });
+
+  $("#shift-signups").addEventListener("click", event => {
+    const button = event.target.closest("[data-remove-signup]");
+    if (!button) return;
+    withBusy(button, async () => {
+      await api("/api/staff/rota", { method: "PATCH", body: { id: shiftForm.id.value, removeSignup: button.dataset.removeSignup } });
+      button.closest("li").remove();
+      loadRota();
+    });
+  });
+
+  /* ------------------------------------------------------------------
+     Documents
+     ------------------------------------------------------------------ */
+  state.documents = [];
+
+  async function loadDocuments() {
+    try {
+      const data = await api("/api/staff/documents");
+      state.documents = data.documents || [];
+      state.loaded.add("documents");
+      renderDocuments();
+    } catch (error) {
+      $("#document-list").innerHTML = `<article class="portal-panel"><p class="portal-muted">${esc(error.message)}</p></article>`;
+    }
+  }
+
+  function renderDocuments() {
+    const groups = new Map();
+    for (const doc of state.documents) {
+      if (!groups.has(doc.category)) groups.set(doc.category, []);
+      groups.get(doc.category).push(doc);
+    }
+    $("#document-categories").innerHTML = [...groups.keys()].map(name => `<option value="${esc(name)}">`).join("");
+    $("#document-list").innerHTML = groups.size ? [...groups.entries()].map(([category, docs]) => `<section class="doc-group">
+        <h2>${esc(category)}</h2>
+        <div class="doc-grid">${docs.map(doc => `<article class="doc-card">
+          <h3><a href="${esc(doc.url)}" target="_blank" rel="noopener noreferrer">${esc(doc.title)}</a></h3>
+          ${doc.description ? `<p>${esc(doc.description)}</p>` : ""}
+          <div class="doc-foot"><a class="btn ghost small" href="${esc(doc.url)}" target="_blank" rel="noopener noreferrer">Open document &#8599;</a>
+          ${state.canManage ? `<button type="button" class="link-button" data-edit-document="${esc(doc.id)}">Edit</button>` : ""}</div>
+        </article>`).join("")}</div>
+      </section>`).join("")
+      : '<article class="portal-panel"><p class="portal-muted">No documents yet.</p></article>';
+  }
+
+  const documentDialog = $("#document-dialog");
+  const documentForm = $("#document-form");
+
+  function openDocumentDialog(doc) {
+    documentForm.reset();
+    formFail(documentForm, "");
+    $("#document-dialog-title").textContent = doc ? "Edit document" : "Add document";
+    $("#document-delete").hidden = !doc;
+    documentForm.id.value = doc?.id || "";
+    documentForm.title.value = doc?.title || "";
+    documentForm.url.value = doc?.url || "";
+    documentForm.category.value = doc?.category || "";
+    documentForm.sortOrder.value = doc?.sort_order ?? 0;
+    documentForm.description.value = doc?.description || "";
+    documentDialog.showModal();
+  }
+
+  $("#add-document-button").addEventListener("click", () => openDocumentDialog(null));
+  $("#document-list").addEventListener("click", event => {
+    const button = event.target.closest("[data-edit-document]");
+    if (button) openDocumentDialog(state.documents.find(doc => doc.id === button.dataset.editDocument));
+  });
+
+  documentForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const id = documentForm.id.value;
+    submitForm(documentForm, async () => {
+      await api("/api/staff/documents", {
+        method: id ? "PATCH" : "POST",
+        body: {
+          id: id || undefined,
+          title: documentForm.title.value,
+          url: documentForm.url.value,
+          category: documentForm.category.value,
+          sortOrder: Number(documentForm.sortOrder.value) || 0,
+          description: documentForm.description.value
+        }
+      });
+      documentDialog.close();
+      toast(id ? "Document updated." : "Document added.");
+      await loadDocuments();
+    });
+  });
+
+  $("#document-delete").addEventListener("click", event => {
+    const id = documentForm.id.value;
+    if (!id || !confirm("Remove this document from the portal? The Google Doc itself is not touched.")) return;
+    withBusy(event.currentTarget, async () => {
+      await api(`/api/staff/documents?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      documentDialog.close();
+      toast("Document removed.");
+      await loadDocuments();
+    });
+  });
+
+  /* ------------------------------------------------------------------
+     Leave requests
+     ------------------------------------------------------------------ */
+  state.leave = null;
+  state.leaveFilter = "pending";
+  const LEAVE_PILLS = { pending: ["pending", "Pending"], approved: ["accepted", "Approved"], denied: ["rejected", "Denied"], cancelled: ["revoked", "Cancelled"] };
+  const leaveDays = leave => Math.round((Date.parse(`${leave.ends_on}T00:00:00Z`) - Date.parse(`${leave.starts_on}T00:00:00Z`)) / 86400000) + 1;
+
+  function leavePill(leave, today) {
+    if (leave.status === "approved" && leave.starts_on <= today && leave.ends_on >= today) return '<span class="pill pill-loa">On leave now</span>';
+    if (leave.status === "approved" && leave.ends_on < today) return '<span class="pill pill-inactive">Finished</span>';
+    const [tone, label] = LEAVE_PILLS[leave.status] || ["inactive", leave.status];
+    return `<span class="pill pill-${tone}">${esc(label)}</span>`;
+  }
+
+  async function loadLeave() {
+    try {
+      state.leave = await api("/api/staff/leave");
+    } catch (error) {
+      $("#leave-mine").innerHTML = `<p class="portal-muted">${esc(error.message)}</p>`;
+      return;
+    }
+    renderLeave();
+  }
+
+  async function loadLeaveCount() {
+    if (!state.canManage) return;
+    try {
+      state.leave = await api("/api/staff/leave");
+      renderLeaveCount();
+    } catch { /* the page shows the error when opened */ }
+  }
+
+  function renderLeaveCount() {
+    const pending = (state.leave?.all || []).filter(leave => leave.status === "pending" && leave.roblox_user_id !== state.leave.me).length;
+    const badge = $("#nav-leave");
+    badge.textContent = pending;
+    badge.hidden = !pending;
+  }
+
+  function leaveItem(leave, { manage }) {
+    const today = state.leave.today;
+    const days = leaveDays(leave);
+    const canCancel = ["pending", "approved"].includes(leave.status) && leave.ends_on >= today
+      && (leave.roblox_user_id === state.leave.me || state.canManage);
+    const review = manage && leave.status === "pending" && leave.roblox_user_id !== state.leave.me;
+    return `<article class="leave-item" data-status="${esc(leave.status)}">
+      <header>
+        ${manage ? personButton(leave.roblox_user_id, leave.name, leave.group_role || "") : ""}
+        <div class="leave-dates"><strong>${esc(formatDate(leave.starts_on))}${leave.ends_on !== leave.starts_on ? ` – ${esc(formatDate(leave.ends_on))}` : ""}</strong>
+          <small>${days} day${days === 1 ? "" : "s"} · asked ${esc(timeAgo(leave.created_at))}</small></div>
+        ${leavePill(leave, today)}
+      </header>
+      <p>${esc(leave.reason)}</p>
+      ${leave.reviewed_by_name ? `<p class="leave-review">${leave.status === "approved" ? "Approved" : leave.status === "denied" ? "Denied" : "Reviewed"} by ${esc(leave.reviewed_by_name)}${leave.review_note ? `: “${esc(leave.review_note)}”` : ""}</p>` : ""}
+      ${review ? `<div class="leave-actions"><input type="text" maxlength="500" placeholder="Note (optional)" data-leave-note aria-label="Review note">
+          <button class="btn small" type="button" data-review-leave="approved" data-id="${esc(leave.id)}">Approve</button>
+          <button class="btn ghost small" type="button" data-review-leave="denied" data-id="${esc(leave.id)}">Deny</button></div>`
+        : canCancel ? `<div class="leave-actions"><button class="link-button danger" type="button" data-cancel-leave="${esc(leave.id)}">${leave.status === "approved" && leave.starts_on <= today ? "End leave early" : "Cancel request"}</button></div>` : ""}
+    </article>`;
+  }
+
+  function renderLeave() {
+    const data = state.leave;
+    if (!data) return;
+    const form = $("#leave-form");
+    form.startsOn.min = data.today;
+    form.endsOn.min = form.startsOn.value || data.today;
+    $("#leave-hint").textContent = `Up to ${data.maxDays} days at a time. Once management approves it, your status changes to Leave of absence for those days, and back when you return.`;
+    $("#leave-mine").innerHTML = data.mine.length
+      ? data.mine.map(leave => leaveItem(leave, { manage: false })).join("")
+      : '<p class="portal-muted">You have not asked for any leave.</p>';
+
+    if (state.canManage) {
+      $$("#leave-filters [data-filter]").forEach(button => button.setAttribute("aria-selected", String(button.dataset.filter === state.leaveFilter)));
+      const list = data.all.filter(leave => state.leaveFilter === "all" ? true
+        : state.leaveFilter === "pending" ? leave.status === "pending"
+        : leave.status === "approved" && leave.ends_on >= data.today);
+      if (state.leaveFilter === "current") list.sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+      $("#leave-all").innerHTML = list.length ? list.map(leave => leaveItem(leave, { manage: true })).join("")
+        : `<p class="portal-muted">${state.leaveFilter === "pending" ? "No leave waiting for review." : "Nothing to show."}</p>`;
+      renderLeaveCount();
+    }
+  }
+
+  $("#leave-form").startsOn.addEventListener("change", event => {
+    const form = event.currentTarget.form;
+    form.endsOn.min = form.startsOn.value;
+    if (!form.endsOn.value || form.endsOn.value < form.startsOn.value) form.endsOn.value = form.startsOn.value;
+  });
+
+  $("#leave-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    submitForm(form, async () => {
+      await api("/api/staff/leave", { method: "POST", body: { startsOn: form.startsOn.value, endsOn: form.endsOn.value, reason: form.reason.value } });
+      form.reset();
+      toast("Leave requested. Management will review it.");
+      await loadLeave();
+    });
+  });
+
+  $("#leave-filters").addEventListener("click", event => {
+    const button = event.target.closest("[data-filter]");
+    if (!button) return;
+    state.leaveFilter = button.dataset.filter;
+    renderLeave();
+  });
+
+  $('[data-view="leave"]').addEventListener("click", event => {
+    const review = event.target.closest("[data-review-leave]");
+    if (review) {
+      const note = review.closest(".leave-actions").querySelector("[data-leave-note]")?.value || "";
+      withBusy(review, async () => {
+        await api("/api/staff/leave", { method: "PATCH", body: { id: review.dataset.id, status: review.dataset.reviewLeave, note } });
+        toast(review.dataset.reviewLeave === "approved" ? "Leave approved." : "Leave denied.");
+        await Promise.all([loadLeave(), loadDirectory()]);
+      });
+      return;
+    }
+    const cancel = event.target.closest("[data-cancel-leave]");
+    if (cancel && confirm("Cancel this leave?")) {
+      withBusy(cancel, async () => {
+        await api("/api/staff/leave", { method: "PATCH", body: { id: cancel.dataset.cancelLeave, status: "cancelled" } });
+        toast("Leave cancelled.");
+        await Promise.all([loadLeave(), loadDirectory()]);
+      });
+    }
+  });
+
+  /* ------------------------------------------------------------------
+     Game bans
+     ------------------------------------------------------------------ */
+  function banLength(seconds) {
+    if (!seconds) return "Permanent";
+    const hours = seconds / 3600;
+    if (hours < 24) return `${+hours.toFixed(1)} hour${hours === 1 ? "" : "s"}`;
+    const days = hours / 24;
+    return `${+days.toFixed(1)} day${days === 1 ? "" : "s"}`;
+  }
+
+  async function loadModeration() {
+    const body = $("#ban-body");
+    if (!body.children.length) body.innerHTML = '<tr><td colspan="5" class="portal-muted">Loading bans from Roblox…</td></tr>';
+    let data;
+    try {
+      data = await api("/api/staff/moderation");
+    } catch (error) {
+      body.innerHTML = `<tr><td colspan="5" class="portal-muted">${esc(error.message)}</td></tr>`;
+      return;
+    }
+    const setup = $("#moderation-setup");
+    setup.innerHTML = !data.configured || data.error ? `<article class="portal-panel">
+        <h2>Connect game bans</h2>
+        <p class="portal-muted">${esc(data.error || "ROBLOX_API_KEY is not set.")}</p>
+        <ol class="setup-steps">
+          <li>Open the Roblox Creator Dashboard, then <strong>Open Cloud → API Keys</strong>, and edit the key the portal uses.</li>
+          <li>Under <strong>Access permissions</strong> add <strong>user-restrictions</strong> for the game, with <code>universe.user-restriction:read</code> and <code>universe.user-restriction:write</code>.</li>
+          <li>Save. The key in Cloudflare does not need to change.</li>
+        </ol>
+      </article>` : "";
+
+    $("#ban-count").textContent = data.bans.length ? `${data.bans.length} player${data.bans.length === 1 ? "" : "s"}` : "";
+    body.innerHTML = data.bans.length ? data.bans.map(ban => `<tr>
+        <td><span class="member-cell">${avatar({ roblox_user_id: ban.userId, avatar_url: ban.avatarUrl })}<span><strong>${esc(ban.name || `User ${ban.userId}`)}</strong><small>ID ${esc(ban.userId)}</small></span></span></td>
+        <td><span class="ban-reason">${esc(ban.privateReason || "No reason given")}</span>${ban.displayReason ? `<small class="portal-muted">Player sees: ${esc(ban.displayReason)}</small>` : ""}</td>
+        <td>${ban.startTime ? `<span title="${esc(formatDateTime(ban.startTime))}">${esc(timeAgo(ban.startTime))}</span>` : "–"}</td>
+        <td>${ban.expiresAt ? `<span title="${esc(formatDateTime(ban.expiresAt))}">${esc(formatDateTime(ban.expiresAt))}</span>` : '<span class="pill pill-terminated">Permanent</span>'}</td>
+        <td><button class="btn ghost small" type="button" data-unban="${esc(ban.userId)}" data-name="${esc(ban.name || ban.userId)}">Unban</button></td>
+      </tr>`).join("") : `<tr><td colspan="5" class="portal-muted">${data.error ? "Not connected yet." : "Nobody is banned."}</td></tr>`;
+
+    const history = data.history.length ? data.history.map(item => `<tr>
+        <td><span title="${esc(formatDateTime(item.createTime))}">${esc(timeAgo(item.createTime))}</span></td>
+        <td><strong>${esc(item.name || `User ${item.userId}`)}</strong></td>
+        <td>${item.active ? `<span class="pill pill-rejected">Banned</span> <small class="portal-muted">${esc(banLength(item.durationSeconds))}</small>` : '<span class="pill pill-accepted">Unbanned</span>'}</td>
+        <td>${esc(item.moderator)}</td>
+        <td>${esc(item.privateReason || "–")}</td>
+      </tr>`) : data.log.map(item => `<tr>
+        <td><span title="${esc(formatDateTime(item.created_at))}">${esc(timeAgo(item.created_at))}</span></td>
+        <td><strong>${esc(item.username || `User ${item.roblox_user_id}`)}</strong></td>
+        <td>${item.action === "ban" ? `<span class="pill pill-rejected">Banned</span> <small class="portal-muted">${esc(banLength(item.duration_seconds))}</small>` : '<span class="pill pill-accepted">Unbanned</span>'}</td>
+        <td>${esc(item.created_by_name || "")}</td>
+        <td>${esc(item.reason || "–")}</td>
+      </tr>`);
+    $("#ban-history").innerHTML = history.length ? history.join("") : '<tr><td colspan="5" class="portal-muted">No bans recorded yet.</td></tr>';
+  }
+
+  const banForm = $("#ban-form");
+  function banTarget() {
+    const value = banForm.target.value.trim().replace(/^@/, "");
+    return /^\d{4,20}$/.test(value) ? { userId: value } : { username: value };
+  }
+
+  async function sendBan(body, message) {
+    await api("/api/staff/moderation", { method: "POST", body });
+    toast(message);
+    banForm.reset();
+    await loadModeration();
+  }
+
+  banForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const target = banForm.target.value.trim();
+    const hours = Number(banForm.durationHours.value);
+    const length = banForm.durationHours.selectedOptions[0].textContent.toLowerCase();
+    if (!confirm(`Ban ${target} from the game ${hours ? `for ${length}` : "permanently"}?`)) return;
+    submitForm(banForm, () => sendBan({
+      ...banTarget(),
+      durationHours: hours,
+      reason: banForm.reason.value,
+      displayReason: banForm.displayReason.value,
+      excludeAlts: banForm.excludeAlts.checked
+    }, `${target} is banned.`));
+  });
+
+  $("#unban-button").addEventListener("click", () => {
+    const target = banForm.target.value.trim();
+    if (!target) { formFail(banForm, "Enter the username or user ID to unban."); return; }
+    if (!confirm(`Unban ${target}?`)) return;
+    submitForm(banForm, () => sendBan({ ...banTarget(), unban: true, reason: banForm.reason.value }, `${target} is unbanned.`));
+  });
+
+  $("#ban-body").addEventListener("click", event => {
+    const button = event.target.closest("[data-unban]");
+    if (!button || !confirm(`Unban ${button.dataset.name}?`)) return;
+    withBusy(button, () => sendBan({ userId: button.dataset.unban, unban: true }, `${button.dataset.name} is unbanned.`));
+  });
+
+  /* ------------------------------------------------------------------
+     Reports
+     ------------------------------------------------------------------ */
+  async function loadReports() {
+    const target = $("#reports-content");
+    await state.settingsReady;
+    try {
+      const [data] = await Promise.all([
+        api("/api/staff/reports"),
+        state.loaded.has("activity") ? null : loadActivity()
+      ]);
+      renderReports(data);
+    } catch (error) {
+      target.innerHTML = `<article class="portal-panel"><p class="portal-muted">${esc(error.message)}</p></article>`;
+    }
+  }
+
+  function barList(rows, { color = "var(--greenl)", empty = "Nothing yet." } = {}) {
+    if (!rows.length) return `<p class="portal-muted">${esc(empty)}</p>`;
+    const max = Math.max(1, ...rows.map(row => row.count));
+    return `<div class="portal-bars">${rows.map(row => `<div class="portal-bar-row">
+      <header><span>${row.html || esc(row.name)}</span><strong>${row.label ?? row.count}</strong></header>
+      <div class="portal-bar-track"><span style="--dept:${esc(row.color || color)};width:${(row.count / max) * 100}%"></span></div>
+    </div>`).join("")}</div>`;
+  }
+
+  const peopleList = (rows, unit) => rows.length
+    ? `<ul class="live-list">${rows.map(row => `<li>${personButton(row.userId, row.name)}<strong>${row.count} ${esc(unit)}${row.count === 1 ? "" : "s"}</strong></li>`).join("")}</ul>`
+    : '<p class="portal-muted">Nothing in the last 30 days.</p>';
+
+  function renderReports(data) {
+    const roster = Object.entries(data.status).filter(([status]) => status !== "terminated").reduce((sum, [, count]) => sum + count, 0);
+    const monthLabel = key => new Date(`${key}-01T12:00:00`).toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
+    const series = [["positive", "Promotions, commendations & training", "var(--greenl)"], ["discipline", "Disciplinary actions", "#8b2e22"], ["notes", "Notes", "var(--brass)"]];
+    const maxMonth = Math.max(1, ...data.perMonth.flatMap(month => series.map(([key]) => month[key])));
+    const chart = data.perMonth.map(month => `<div class="month-col">
+        <div class="month-bars">${series.map(([key, label, color]) => `<span style="height:${(month[key] / maxMonth) * 100}%;background:${color}" title="${esc(`${monthLabel(month.month)}: ${month[key]} ${label.toLowerCase()}`)}"></span>`).join("")}</div>
+        <small>${esc(monthLabel(month.month))}</small>
+      </div>`).join("");
+
+    const target = state.settings?.weeklyHoursTarget || 0;
+    let targetPanel;
+    if (!target) {
+      targetPanel = `<p class="portal-muted">No weekly target is set. Set the weekly hours target in <a href="#settings">Settings</a> to see who is falling short.</p>`;
+    } else if (!state.activity?.ok) {
+      targetPanel = `<p class="portal-muted">Game activity is unavailable${state.activity?.error ? `: ${esc(state.activity.error)}` : ""}.</p>`;
+    } else {
+      const goal = target * 3600;
+      const people = state.activity.people.map(person => ({ ...person, hours: person.week.game }))
+        .sort((a, b) => a.hours - b.hours);
+      const met = people.filter(person => person.hours >= goal).length;
+      const under = people.filter(person => person.hours < goal);
+      targetPanel = `<p class="portal-muted report-target-summary"><strong>${met}</strong> of ${people.length} tracked staff reached ${target} hour${target === 1 ? "" : "s"} in game in the last 7 days.</p>
+        ${barList(under.slice(0, 15).map(person => ({
+          html: `<button type="button" class="link-button" data-open="${esc(person.userId)}">${esc(person.name)}</button> <small class="portal-muted">${esc(person.role || "")}</small>`,
+          count: Math.min(person.hours, goal),
+          label: `${hm(person.hours)} / ${target}h`,
+          color: person.hours < goal / 2 ? "#8b2e22" : "var(--brass)"
+        })), { empty: "Everyone tracked has met the target." })}
+        ${under.length > 15 ? `<p class="portal-muted" style="margin-top:.6rem">And ${under.length - 15} more.</p>` : ""}`;
+    }
+
+    const actionRows = Object.entries(data.actionTypes).sort((a, b) => b[1] - a[1]).map(([type, count]) => ({
+      name: actionLabel(type), count,
+      color: { good: "var(--greenl)", bad: "#8b2e22", warn: "var(--brass)" }[ACTION_TYPES[type]?.tone] || "#8a7d66"
+    }));
+
+    $("#reports-content").innerHTML = `
+      <div class="portal-stats">
+        <article class="portal-stat"><span>Staff on roster</span><strong>${roster}</strong><small>${data.status.active || 0} active · ${data.status.suspended || 0} suspended</small></article>
+        <article class="portal-stat"><span>On leave today</span><strong>${data.leave.onLeaveNow}</strong><small>${data.leave.upcoming.length} approved leave coming up or ongoing</small></article>
+        <article class="portal-stat"><span>Staff with active warnings</span><strong>${data.warned.length}</strong><small>${data.warned.reduce((sum, row) => sum + row.count, 0)} warnings or strikes in force</small></article>
+        <article class="portal-stat"><span>Shifts, last 30 days</span><strong>${data.rota.total || 0}</strong><small>${data.rota.cancelled || 0} cancelled · ${data.rota.unhosted || 0} without a host</small></article>
+      </div>
+      <article class="portal-panel">
+        <div class="portal-panel-heading"><h2>Last 6 months</h2>
+          <span class="chart-key">${series.map(([, label, color]) => `<i style="background:${color}"></i>${esc(label)}`).join(" ")}</span></div>
+        <div class="month-chart">${chart}</div>
+        <div class="portal-table-wrap"><table class="portal-table report-table">
+          <thead><tr><th scope="col">Month</th><th scope="col">Joined</th><th scope="col">Positive</th><th scope="col">Disciplinary</th><th scope="col">Notes</th><th scope="col">Leave approved</th><th scope="col">Game bans</th></tr></thead>
+          <tbody>${data.perMonth.slice().reverse().map(month => `<tr><td><strong>${esc(monthLabel(month.month))}</strong></td><td>${month.joined}</td><td>${month.positive}</td><td>${month.discipline}</td><td>${month.notes}${month.disciplinaryNotes ? ` <small class="portal-muted">(${month.disciplinaryNotes} disciplinary)</small>` : ""}</td><td>${month.leave}</td><td>${month.bans}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </article>
+      <div class="portal-columns">
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Weekly activity target</h2><a href="#activity">Activity</a></div>
+          ${targetPanel}
+        </article>
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>HR actions by type</h2><span class="portal-muted">Last 6 months</span></div>
+          ${barList(actionRows, { empty: "No HR actions logged in the last 6 months." })}
+        </article>
+      </div>
+      <div class="portal-columns">
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Staff by department</h2><a href="#departments">Departments</a></div>
+          ${barList(data.departments)}
+        </article>
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Staff by rank</h2></div>
+          ${barList(data.ranks.map(row => ({ ...row, color: "var(--brass)" })))}
+        </article>
+      </div>
+      <div class="portal-columns portal-columns-3">
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Most active warnings</h2></div>
+          ${data.warned.length ? `<ul class="live-list">${data.warned.map(row => `<li>${personButton(row.userId, row.name)}<span class="flag flag-warn">${row.count}</span></li>`).join("")}</ul>` : '<p class="portal-muted">No warnings in force.</p>'}
+        </article>
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Top shift hosts</h2><a href="#rota">Rota</a></div>
+          ${peopleList(data.rota.hosts, "shift")}
+        </article>
+        <article class="portal-panel">
+          <div class="portal-panel-heading"><h2>Most shift sign-ups</h2></div>
+          ${peopleList(data.rota.signups, "shift")}
+        </article>
+      </div>
+      <article class="portal-panel">
+        <div class="portal-panel-heading"><h2>Leave coming up</h2><a href="#leave">Leave requests</a></div>
+        ${data.leave.upcoming.length ? `<ul class="live-list">${data.leave.upcoming.map(row => `<li>${personButton(row.roblox_user_id, row.name)}<span>${esc(formatDate(row.starts_on))} – ${esc(formatDate(row.ends_on))}</span></li>`).join("")}</ul>` : '<p class="portal-muted">Nobody has leave booked.</p>'}
+      </article>`;
   }
 
   // Broken Roblox thumbnails fall back to the pub logo.

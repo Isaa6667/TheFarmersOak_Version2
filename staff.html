@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#23422f">
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/style.css?v=20261219a">
-<link rel="stylesheet" href="/css/portal.css?v=20261219a">
+<link rel="stylesheet" href="/css/style.css?v=20261219b">
+<link rel="stylesheet" href="/css/portal.css?v=20261219b">
 </head>
 <body class="portal-body">
 <a class="skip" href="#main">Skip to content</a>
@@ -26,14 +26,22 @@
       <a class="portal-nav-item" href="#directory" data-view="directory">Staff directory</a>
       <a class="portal-nav-item" href="#departments" data-view="departments">Departments</a>
       <a class="portal-nav-item" href="#activity" data-view="activity">Activity</a>
+      <a class="portal-nav-item" href="#rota" data-view="rota">Shift rota</a>
+      <a class="portal-nav-item" href="#documents" data-view="documents">Documents</a>
 
       <p class="portal-nav-label">Recruitment</p>
       <a class="portal-nav-item" href="#applications" data-view="applications">Applications <span class="portal-nav-count" id="nav-pending" hidden></span></a>
 
       <p class="portal-nav-label">You</p>
       <a class="portal-nav-item" href="#record" data-view="record">My record</a>
+      <a class="portal-nav-item" href="#leave" data-view="leave">Leave requests <span class="portal-nav-count" id="nav-leave" hidden></span></a>
+      <a class="portal-nav-item" href="#settings" data-view="settings">Settings</a>
+
+      <p class="portal-nav-label" data-moderation hidden>Moderation</p>
+      <a class="portal-nav-item" href="#moderation" data-view="moderation" data-moderation hidden>Game bans</a>
 
       <p class="portal-nav-label" data-management hidden>Management</p>
+      <a class="portal-nav-item" href="#reports" data-view="reports" data-management hidden>Reports</a>
       <a class="portal-nav-item" href="#audit" data-view="audit" data-management hidden>Audit log</a>
     </nav>
 
@@ -188,6 +196,164 @@
         <div id="activity-content"><article class="portal-panel"><p class="portal-muted">Loading activity&hellip;</p></article></div>
       </section>
 
+      <!-- Shift rota -->
+      <section class="portal-view" data-view="rota">
+        <div class="portal-toolbar">
+          <div class="rota-nav">
+            <button class="btn ghost small" type="button" data-week="-1" aria-label="Previous week">&larr;</button>
+            <button class="btn ghost small" type="button" data-week="0">This week</button>
+            <button class="btn ghost small" type="button" data-week="1" aria-label="Next week">&rarr;</button>
+            <strong id="rota-range"></strong>
+          </div>
+          <span id="rota-status" class="portal-muted"></span>
+          <div class="portal-toolbar-actions" id="rota-edit-actions" hidden>
+            <button class="btn" type="button" id="add-shift-button">Add shift</button>
+          </div>
+        </div>
+        <div id="rota-mine"></div>
+        <div id="rota-grid" class="rota-grid"></div>
+      </section>
+
+      <!-- Documents -->
+      <section class="portal-view" data-view="documents">
+        <div class="portal-toolbar">
+          <p class="portal-muted">The handbook, policies and forms. Everything opens in Google Docs.</p>
+          <div class="portal-toolbar-actions" data-management hidden>
+            <button class="btn" type="button" id="add-document-button">Add document</button>
+          </div>
+        </div>
+        <div id="document-list"><article class="portal-panel"><p class="portal-muted">Loading documents&hellip;</p></article></div>
+      </section>
+
+      <!-- Leave -->
+      <section class="portal-view" data-view="leave">
+        <div class="portal-columns leave-columns">
+          <article class="portal-panel">
+            <div class="portal-panel-heading"><h2>Request leave</h2></div>
+            <form id="leave-form" class="portal-form">
+              <div class="portal-form-grid">
+                <label>First day<input name="startsOn" type="date" required></label>
+                <label>Last day<input name="endsOn" type="date" required></label>
+              </div>
+              <label>Reason<textarea name="reason" rows="3" maxlength="1000" required placeholder="Holiday, exams, a break&hellip;"></textarea></label>
+              <p class="portal-muted leave-hint" id="leave-hint"></p>
+              <p class="portal-form-error" role="alert" hidden></p>
+              <div class="portal-form-actions"><button class="btn" type="submit">Send request</button></div>
+            </form>
+          </article>
+          <article class="portal-panel">
+            <div class="portal-panel-heading"><h2>Your leave</h2></div>
+            <div id="leave-mine"></div>
+          </article>
+        </div>
+        <article class="portal-panel" data-management hidden>
+          <div class="portal-panel-heading">
+            <h2>All leave requests</h2>
+            <div class="portal-tabs" role="tablist" aria-label="Filter leave" id="leave-filters">
+              <button type="button" role="tab" aria-selected="true" data-filter="pending">Pending</button>
+              <button type="button" role="tab" aria-selected="false" data-filter="current">Current &amp; upcoming</button>
+              <button type="button" role="tab" aria-selected="false" data-filter="all">All</button>
+            </div>
+          </div>
+          <div id="leave-all"></div>
+        </article>
+      </section>
+
+      <!-- Settings -->
+      <section class="portal-view" data-view="settings">
+        <div class="portal-columns">
+          <article class="portal-panel">
+            <div class="portal-panel-heading"><h2>Your details</h2><span class="portal-muted">Shown on your staff record</span></div>
+            <form id="profile-settings-form" class="portal-form">
+              <div class="portal-form-grid">
+                <label>Display name<input name="displayName" maxlength="50" placeholder="Defaults to your Roblox name"></label>
+                <label>Timezone<input name="timezone" maxlength="50" list="timezone-list" placeholder="e.g. Europe/London"></label>
+              </div>
+              <label>Discord username<input name="discordUsername" maxlength="50"></label>
+              <label>About you<textarea name="bio" rows="4" maxlength="1000" placeholder="A line or two for the rest of the team"></textarea></label>
+              <p class="portal-form-error" role="alert" hidden></p>
+              <div class="portal-form-actions"><button class="btn" type="submit">Save details</button></div>
+            </form>
+            <datalist id="timezone-list">
+              <option value="Europe/London"><option value="Europe/Dublin"><option value="Europe/Paris"><option value="Europe/Berlin">
+              <option value="America/New_York"><option value="America/Chicago"><option value="America/Denver"><option value="America/Los_Angeles">
+              <option value="Australia/Sydney"><option value="Asia/Singapore"><option value="Asia/Kolkata">
+            </datalist>
+          </article>
+          <article class="portal-panel" data-management hidden>
+            <div class="portal-panel-heading"><h2>Portal settings</h2><span class="portal-muted">Management only</span></div>
+            <form id="portal-settings-form" class="portal-form">
+              <div class="portal-form-grid">
+                <label>Inactive after (days out of game)<input name="inactiveDays" type="number" min="1" max="60" required></label>
+                <label>Weekly hours target (0 = off)<input name="weeklyHoursTarget" type="number" min="0" max="60" required></label>
+                <label>Who can edit the rota<select name="rotaEditRank" data-rank-select></select></label>
+                <label>Who can use game bans<select name="moderationRank" data-rank-select></select></label>
+                <label>Longest leave request (days)<input name="leaveMaxDays" type="number" min="1" max="120" required></label>
+              </div>
+              <label class="portal-check"><input type="checkbox" name="shiftSignups"> Staff can sign up to shifts themselves</label>
+              <label class="portal-check"><input type="checkbox" name="leaveSetsStatus"> Approved leave sets their status to Leave of absence automatically</label>
+              <p class="portal-form-error" role="alert" hidden></p>
+              <div class="portal-form-actions"><button class="btn" type="submit">Save settings</button></div>
+            </form>
+          </article>
+        </div>
+      </section>
+
+      <!-- Game bans -->
+      <section class="portal-view" data-view="moderation">
+        <div id="moderation-setup"></div>
+        <div class="portal-columns">
+          <article class="portal-panel">
+            <div class="portal-panel-heading"><h2>Ban or unban a player</h2></div>
+            <form id="ban-form" class="portal-form">
+              <div class="portal-form-grid">
+                <label>Roblox username or user ID<input name="target" required maxlength="20" autocomplete="off" spellcheck="false"></label>
+                <label>Length<select name="durationHours">
+                  <option value="1">1 hour</option>
+                  <option value="24">1 day</option>
+                  <option value="72">3 days</option>
+                  <option value="168" selected>7 days</option>
+                  <option value="720">30 days</option>
+                  <option value="0">Permanent</option>
+                </select></label>
+              </div>
+              <label>Reason (staff only)<textarea name="reason" rows="2" maxlength="900" placeholder="What they did, and any evidence"></textarea></label>
+              <label>Message the player sees<input name="displayReason" maxlength="400" placeholder="You have been banned from The Farmers Oak."></label>
+              <label class="portal-check"><input type="checkbox" name="excludeAlts"> Don't ban their alt accounts</label>
+              <p class="portal-form-error" role="alert" hidden></p>
+              <div class="portal-form-actions">
+                <button class="btn ghost" type="button" id="unban-button">Unban</button>
+                <button class="btn danger" type="submit">Ban from game</button>
+              </div>
+            </form>
+          </article>
+          <article class="portal-panel">
+            <div class="portal-panel-heading"><h2>How this works</h2></div>
+            <p class="portal-muted">Bans go through Roblox's own ban system, so they apply to every server straight away and Roblox also blocks the player's alt accounts unless you tick the box. Bans from Adonis commands that use the Roblox ban API, and from the Creator Dashboard, show up here too.</p>
+            <p class="portal-muted" style="margin-top:.7rem">Follow the <a href="#documents">Game Moderation Policy</a>: warn first, and log the reason properly.</p>
+          </article>
+        </div>
+        <article class="portal-panel portal-panel-flush">
+          <div class="portal-panel-heading portal-panel-pad"><h2>Banned now</h2><span id="ban-count" class="portal-muted"></span></div>
+          <div class="portal-table-wrap"><table class="portal-table">
+            <thead><tr><th scope="col">Player</th><th scope="col">Reason</th><th scope="col">Banned</th><th scope="col">Ends</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+            <tbody id="ban-body"></tbody>
+          </table></div>
+        </article>
+        <article class="portal-panel portal-panel-flush">
+          <div class="portal-panel-heading portal-panel-pad"><h2>Ban history</h2><span class="portal-muted">From Roblox, newest first</span></div>
+          <div class="portal-table-wrap"><table class="portal-table">
+            <thead><tr><th scope="col">When</th><th scope="col">Player</th><th scope="col">What</th><th scope="col">By</th><th scope="col">Reason</th></tr></thead>
+            <tbody id="ban-history"></tbody>
+          </table></div>
+        </article>
+      </section>
+
+      <!-- Reports -->
+      <section class="portal-view" data-view="reports">
+        <div id="reports-content"><article class="portal-panel"><p class="portal-muted">Loading reports&hellip;</p></article></div>
+      </section>
+
       <!-- Audit -->
       <section class="portal-view" data-view="audit">
         <article class="portal-panel portal-panel-flush">
@@ -258,8 +424,64 @@
   </form>
 </dialog>
 
+<!-- Shift editor -->
+<dialog id="shift-dialog" class="portal-modal" aria-labelledby="shift-dialog-title">
+  <form method="dialog" id="shift-form" class="portal-form">
+    <h2 id="shift-dialog-title">Add shift</h2>
+    <input type="hidden" name="id">
+    <label>Title<input name="title" maxlength="80" placeholder="Evening shift" required></label>
+    <div class="portal-form-grid portal-form-grid-3">
+      <label>Date<input name="date" type="date" required></label>
+      <label>Starts<input name="start" type="time" required></label>
+      <label>Ends<input name="end" type="time" required></label>
+    </div>
+    <div class="portal-form-grid">
+      <label>Host<select name="hostId" data-host-select></select></label>
+      <label>Staff needed (0 = no limit)<input name="slots" type="number" min="0" max="50" value="0"></label>
+    </div>
+    <label>Notes<textarea name="notes" rows="2" maxlength="500" placeholder="Format, theme, anything staff should know"></textarea></label>
+    <label data-create-only>Repeat weekly<select name="repeatWeeks">
+      <option value="0">Just this once</option>
+      <option value="1">For 2 weeks</option>
+      <option value="3">For 4 weeks</option>
+      <option value="7">For 8 weeks</option>
+      <option value="11">For 12 weeks</option>
+    </select></label>
+    <label class="portal-check" data-edit-only><input type="checkbox" name="cancelled"> Cancelled</label>
+    <div id="shift-signups" data-edit-only></div>
+    <p class="portal-form-error" role="alert" hidden></p>
+    <div class="portal-form-actions">
+      <button class="link-button danger" type="button" id="shift-delete" data-edit-only>Delete shift</button>
+      <span style="flex:1"></span>
+      <button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="submit">Save shift</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Document editor -->
+<dialog id="document-dialog" class="portal-modal" aria-labelledby="document-dialog-title">
+  <form method="dialog" id="document-form" class="portal-form">
+    <h2 id="document-dialog-title">Add document</h2>
+    <input type="hidden" name="id">
+    <label>Title<input name="title" maxlength="100" required></label>
+    <label>Link<input name="url" type="url" maxlength="500" required placeholder="https://docs.google.com/document/d/&hellip;"></label>
+    <div class="portal-form-grid">
+      <label>Section<input name="category" maxlength="60" list="document-categories" required></label>
+      <label>Order<input name="sortOrder" type="number" min="0" max="9999" value="0"></label>
+    </div>
+    <datalist id="document-categories"></datalist>
+    <label>Description<textarea name="description" rows="3" maxlength="400"></textarea></label>
+    <p class="portal-form-error" role="alert" hidden></p>
+    <div class="portal-form-actions">
+      <button class="link-button danger" type="button" id="document-delete">Remove</button>
+      <span style="flex:1"></span>
+      <button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <div class="portal-toast" id="portal-toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/portal.js?v=20261219a"></script>
+<script src="/js/portal.js?v=20261219b"></script>
 </body>
 </html>

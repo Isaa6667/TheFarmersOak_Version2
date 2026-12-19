@@ -65,6 +65,7 @@ these permissions (Creator Hub > Open Cloud > API Keys):
 
 - `group:read` for group 972666931 (staff directory sync)
 - `universe-datastores.objects:read` for The Farmers Oak experience (activity)
+- `universe.user-restriction:read` and `universe.user-restriction:write` for the experience (Game bans page)
 
 Add it as a **Secret** named `ROBLOX_API_KEY` in Pages > Settings > Variables and Secrets.
 Optional overrides: `ROBLOX_UNIVERSE_ID` (default `10774935156`) and `ACTIVITY_DATASTORE`
@@ -74,6 +75,28 @@ The Activity page reads the same data as the bot's `/activity` command, written 
 `ServerScriptService.ActivityTracker`. It shows who is in game now, time in game and on duty,
 shifts, a 30-day chart, busiest hours, and staff not seen for a week. Results are cached for a
 minute; the Refresh button fetches fresh data.
+
+## Rota, leave, documents, game bans, reports and settings
+
+Apply `migrations/0007_rota_leave_documents.sql` (it also adds the staff documents list).
+
+| Page | Who | What it does |
+| --- | --- | --- |
+| Shift rota | All staff | Weekly calendar. Staff sign up or drop out; rota editors add, edit, cancel, repeat and delete shifts |
+| Documents | All staff | Links to the handbook, policies and forms; management can add, edit and remove them |
+| Leave requests | All staff | Ask for leave; management approves or denies. Approved leave sets the status to Leave of absence for those days and back afterwards |
+| Settings | All staff | Edit your own display name, timezone, Discord and bio. Management also sets the portal settings below |
+| Game bans | Moderation rank+ | Ban or unban players through Roblox's ban system, see who is banned and the ban history |
+| Reports | Management | Six-month trends, staff by department and rank, warnings, shift hosts, leave, and the weekly activity target |
+
+Portal settings (management): days out of game before someone shows as Inactive, the weekly hours target,
+the minimum rank to edit the rota and to use game bans (both default to 180), whether staff can sign up to
+shifts, the longest leave request, and whether approved leave changes status automatically.
+
+Game bans use Roblox's own ban API (the same as `Players:BanAsync` and the Creator Dashboard), so they
+apply in every server at once. Bans made by Adonis only appear if Adonis is set to use the Roblox ban API;
+bans kept only in Adonis's own data store are not visible to the portal. You cannot ban anyone ranked the
+same as or above you in the group.
 
 ## Bloxlink (Discord details)
 

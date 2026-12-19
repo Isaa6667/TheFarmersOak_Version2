@@ -1,7 +1,7 @@
 import {
   guard, json, wrap, readJson, clean, cleanDate, cleanUserId, audit, nowIso,
   STATUSES, MEMBER_SELECT, presentMember, findRobloxUser, lookupGroupRole,
-  bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement, hierarchyCheck
+  bloxlinkConfigured, bloxlinkDiscord, saveDiscordStatement, hierarchyCheck, applyLeave
 } from "../../_shared/staff.js";
 import { claimSync, syncDirectory, lastSyncResult, AUTO_SYNC_MINUTES } from "../../_shared/sync.js";
 
@@ -48,6 +48,7 @@ export const onRequestGet = wrap(async ({ request, env, waitUntil }) => {
     else waitUntil(syncDirectory(env).catch(error => console.error("Background sync failed", String(error))));
   }
   const last = await lastSyncResult(env).catch(() => null);
+  await applyLeave(env).catch(error => console.error("applyLeave failed", String(error)));
 
   const where = gate.canManage ? "" : " WHERE p.status != 'terminated'";
   const [members, departments] = await Promise.all([

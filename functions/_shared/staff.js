@@ -158,12 +158,20 @@ export function presentMember(row, canManage) {
 export class RobloxCloudError extends Error {}
 
 /** Calls Roblox Open Cloud with ROBLOX_API_KEY. Returns parsed JSON, or null for a 404. */
-export async function robloxCloud(env, path) {
+export async function robloxCloud(env, path, { method = "GET", body } = {}) {
   if (!env.ROBLOX_API_KEY) {
     throw new RobloxCloudError("ROBLOX_API_KEY is not set in Cloudflare Pages. Add it as a secret (see STAFF_PORTAL_SETUP.md).");
   }
-  const response = await fetch(`https://apis.roblox.com${path}`, { headers: { "x-api-key": env.ROBLOX_API_KEY } });
+  const headers = { "x-api-key": env.ROBLOX_API_KEY };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(`https://apis.roblox.com${path}`, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+  });
   if (response.status === 404) return null;
+  if (response.status === 400) {
+    const detail = await response.json().catch(() => ({}));
+    throw new RobloxCloudError(`Roblox rejected the request: ${detail.message || detail.errors?.[0]?.message || "bad request"}.`);
+  }
   if (response.status === 401 || response.status === 403) {
     throw new RobloxCloudError(`Roblox refused the API key (${response.status}). Check ROBLOX_API_KEY has the permission this needs and is allowed for this group or game.`);
   }
@@ -291,4 +299,88 @@ export async function findRobloxUser(env, { userId, username }) {
   if (user || !userId) return user;
   const cloud = await robloxCloud(env, `/cloud/v2/users/${userId}`).catch(() => null);
   return cloud?.name ? { id: String(userId), username: cloud.name, displayName: cloud.displayName || cloud.name } : null;
+}
+
+export const universeId = env => env.ROBLOX_UNIVERSE_ID || "10774935156";
+
+/** Today's date in UK time, as YYYY-MM-DD. */
+export const ukToday = (date = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+
+/* Portal settings, kept as one JSON value in portal_state. Each entry: [default, sanitiser]. */
+const int = (min, max) => value => {
+  const number = Math.round(Number(value));
+  return Number.isFinite(number) ? Math.min(Math.max(number, min), max) : undefined;
+};
+const bool = value => typeof value === "boolean" ? value : undefined;
+export const SETTINGS = {
+  inactiveDays: [7, int(1, 60)],
+  weeklyHoursTarget: [0, int(0, 60)],
+  rotaEditRank: [MANAGEMENT_MIN_RANK, int(1, 255)],
+  shiftSignups: [true, bool],
+  leaveMaxDays: [30, int(1, 120)],
+  leaveSetsStatus: [true, bool],
+  moderationRank: [MANAGEMENT_MIN_RANK, int(1, 255)]
+};
+
+export function cleanSettings(input = {}, base = {}) {
+  const out = {};
+  for (const [key, [fallback, sanitise]] of Object.entries(SETTINGS)) {
+    const value = key in input ? sanitise(input[key]) : undefined;
+    out[key] = value !== undefined ? value : key in base ? base[key] : fallback;
+  }
+  return out;
+}
+
+export async function getSettings(env) {
+  const row = await env.DB.prepare("SELECT value FROM portal_state WHERE key = 'settings'").first().catch(() => null);
+  let stored = {};
+  try { stored = row?.value ? JSON.parse(row.value) : {}; } catch { stored = {}; }
+  return cleanSettings(stored);
+}
+
+export async function saveSettings(env, settings) {
+  await env.DB.prepare(
+    `INSERT INTO portal_state (key, value, updated_at) VALUES ('settings', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).bind(JSON.stringify(settings), nowIso()).run();
+}
+
+/** A rank check that lets management (including allowlisted accounts with no rank) through. */
+export const hasRank = (gate, minRank) => gate.canManage || Number(gate.actor.rank || 0) >= minRank;
+
+/**
+ * Puts approved leave into effect: on the first day the member's status becomes "loa", and the day after it
+ * ends their previous status comes back. Cheap enough to run on every directory or leave load.
+ */
+export async function applyLeave(env) {
+  const settings = await getSettings(env);
+  if (!settings.leaveSetsStatus) return;
+  const today = ukToday();
+  const stamp = nowIso();
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE leave_requests SET applied_at = ?,
+         previous_status = (SELECT p.status FROM staff_profiles p WHERE p.roblox_user_id = leave_requests.roblox_user_id)
+       WHERE status = 'approved' AND applied_at IS NULL AND starts_on <= ? AND ends_on >= ?`
+    ).bind(stamp, today, today),
+    env.DB.prepare(
+      `UPDATE staff_profiles SET status = 'loa', updated_at = ?
+       WHERE status IN ('active', 'inactive')
+         AND roblox_user_id IN (SELECT roblox_user_id FROM leave_requests WHERE status = 'approved' AND applied_at = ?)`
+    ).bind(stamp, stamp),
+    env.DB.prepare(
+      `UPDATE staff_profiles SET updated_at = ?, status = COALESCE((
+          SELECT CASE WHEN l.previous_status IN ('active', 'inactive') THEN l.previous_status ELSE 'active' END
+          FROM leave_requests l WHERE l.roblox_user_id = staff_profiles.roblox_user_id AND l.status = 'approved'
+            AND l.applied_at IS NOT NULL AND l.returned_at IS NULL AND l.ends_on < ? ORDER BY l.ends_on DESC LIMIT 1), status)
+       WHERE status = 'loa' AND roblox_user_id IN (
+          SELECT roblox_user_id FROM leave_requests WHERE status = 'approved' AND applied_at IS NOT NULL AND returned_at IS NULL AND ends_on < ?)
+         AND roblox_user_id NOT IN (
+          SELECT roblox_user_id FROM leave_requests WHERE status = 'approved' AND starts_on <= ? AND ends_on >= ?)`
+    ).bind(stamp, today, today, today, today),
+    env.DB.prepare(
+      "UPDATE leave_requests SET returned_at = ? WHERE status = 'approved' AND applied_at IS NOT NULL AND returned_at IS NULL AND ends_on < ?"
+    ).bind(stamp, today)
+  ]);
 }
