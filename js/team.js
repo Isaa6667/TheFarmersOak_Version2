@@ -9,10 +9,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!response.ok || !data.ok) throw new Error(data.error || "Team unavailable");
 
     const members = data.members || [];
-    if (!members.length) {
-      status.textContent = `No one in the Roblox group is ranked ${data.minRank || 180} or above yet.`;
-      return;
-    }
+    if (!members.length) throw new Error("Team unavailable");
 
     team.innerHTML = members.map(member => `
       <article class="member">
@@ -27,7 +24,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       </article>
     `).join("");
 
-    status.textContent = `${members.length} team members, live from our Roblox group.`;
+    status.textContent = `${members.length} team members, from our Roblox group.`;
   } catch {
     status.textContent = "Showing the saved team while the live Roblox roster is unavailable.";
   }
