@@ -1,4 +1,4 @@
-import { guard, json, wrap, ukToday } from "../../_shared/staff.js";
+import { guard, json, wrap, ukToday, readJson, cleanDate, cleanUserId, audit } from "../../_shared/staff.js";
 
 /**
  * GET /api/staff/reports  management: staffing, conduct, leave and rota figures for the Reports page.
@@ -101,5 +101,82 @@ export const onRequestGet = wrap(async ({ request, env }) => {
     leave: { onLeaveNow: rows(onLeave)[0]?.count || 0, upcoming: rows(upcomingLeave) },
     rota: { ...(rows(shifts)[0] || { total: 0, cancelled: 0, unhosted: 0 }), hosts: rows(hosts), signups: rows(signups) },
     warned: rows(warned)
+  });
+});
+
+const REPORT_TYPES = {
+  full: "Full staff report",
+  activity: "Activity report",
+  conduct: "Conduct and HR report",
+  roster: "Staff roster",
+  person: "Individual staff report"
+};
+const MAX_RANGE_DAYS = 366;
+
+/**
+ * POST /api/staff/reports  { type, from, to, userId?, details? }
+ * Management: the HR, rota and leave records for a PDF report. The PDF itself is made in the browser.
+ * Reasons and management notes are only sent when details is true. Every report is written to the audit log.
+ */
+export const onRequestPost = wrap(async ({ request, env }) => {
+  const gate = await guard(request, env, { management: true });
+  if (gate.response) return gate.response;
+
+  const data = await readJson(request);
+  const type = String(data?.type || "");
+  const from = cleanDate(data?.from);
+  const to = cleanDate(data?.to);
+  const details = data?.details === true;
+  if (!Object.hasOwn(REPORT_TYPES, type)) return json({ ok: false, error: "Choose a type of report." }, 400);
+  if (!from || !to || from > to) return json({ ok: false, error: "Choose a start date that is before the end date." }, 400);
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 > MAX_RANGE_DAYS) {
+    return json({ ok: false, error: "A report can cover up to a year." }, 400);
+  }
+
+  const userId = type === "person" ? cleanUserId(data?.userId) : "";
+  if (type === "person" && !userId) return json({ ok: false, error: "Choose a staff member." }, 400);
+  const db = env.DB;
+  const person = userId
+    ? await db.prepare("SELECT COALESCE(display_name, roblox_username) AS name FROM staff_profiles WHERE roblox_user_id = ?").bind(userId).first()
+    : null;
+  if (userId && !person) return json({ ok: false, error: "Staff member not found." }, 404);
+
+  const only = column => userId ? ` AND ${column} = ?` : "";
+  const bind = (...values) => userId ? [...values, userId] : values;
+  const until = `${to}T23:59:59.999Z`;
+
+  const [actions, notes, leave, shifts] = await Promise.all([
+    db.prepare(`SELECT a.roblox_user_id AS userId, COALESCE(p.display_name, p.roblox_username) AS name, p.roblox_username AS username,
+                a.action_type AS type, a.status, substr(COALESCE(a.effective_at, a.created_at), 1, 10) AS day, a.expires_at AS expires,
+                a.created_by_name AS createdBy${details ? ", a.details" : ""}
+                FROM staff_actions a LEFT JOIN staff_profiles p ON p.roblox_user_id = a.roblox_user_id
+                WHERE substr(COALESCE(a.effective_at, a.created_at), 1, 10) BETWEEN ? AND ?
+                AND a.status NOT IN ('rejected', 'pending_approval')${only("a.roblox_user_id")}
+                ORDER BY day DESC, a.created_at DESC LIMIT 500`).bind(...bind(from, to)).all(),
+    details && userId
+      ? db.prepare(`SELECT category, body, created_by_name AS createdBy, substr(created_at, 1, 10) AS day FROM staff_notes
+                WHERE created_at >= ? AND created_at <= ? AND roblox_user_id = ? ORDER BY created_at DESC LIMIT 200`).bind(from, until, userId).all()
+      : { results: [] },
+    safe(db.prepare(`SELECT l.roblox_user_id AS userId, COALESCE(p.display_name, p.roblox_username, l.username) AS name,
+                COALESCE(p.roblox_username, l.username) AS username, l.starts_on AS startsOn, l.ends_on AS endsOn
+                FROM leave_requests l LEFT JOIN staff_profiles p ON p.roblox_user_id = l.roblox_user_id
+                WHERE l.status = 'approved' AND l.starts_on <= ? AND l.ends_on >= ?${only("l.roblox_user_id")}
+                ORDER BY l.starts_on LIMIT 200`).bind(...bind(to, from)).all()),
+    safe(db.prepare(`SELECT sh.title, sh.starts_at AS startsAt, sh.status, sh.host_id AS hostId, sh.host_name AS hostName,
+                (SELECT COUNT(*) FROM shift_signups s WHERE s.shift_id = sh.id) AS signups${userId ? `,
+                (SELECT COUNT(*) FROM shift_signups s WHERE s.shift_id = sh.id AND s.roblox_user_id = ?1) AS signedUp` : ""}
+                FROM shifts sh WHERE sh.starts_at >= ${userId ? "?2" : "?"} AND sh.starts_at <= ${userId ? "?3" : "?"}
+                ORDER BY sh.starts_at DESC LIMIT 500`).bind(...(userId ? [userId, from, until] : [from, until])).all())
+  ]);
+
+  await audit(env, gate.actor, "report.create", userId || null,
+    `Created ${REPORT_TYPES[type].toLowerCase()}${person ? ` for ${person.name}` : ""}, ${from} to ${to}${details ? ", with reasons and notes" : ""}`);
+
+  return json({
+    ok: true,
+    actions: rows(actions),
+    notes: rows(notes),
+    leave: rows(leave),
+    shifts: rows(shifts).filter(shift => !userId || shift.signedUp || String(shift.hostId) === userId)
   });
 });

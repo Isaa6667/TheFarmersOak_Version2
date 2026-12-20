@@ -13,7 +13,7 @@ import { guard, json, wrap, robloxCloud, RobloxCloudError, avatarUrl } from "../
 const MAX_PEOPLE = 44;     // Cloudflare's free plan allows 50 subrequests per request
 const CACHE_SECONDS = 60;
 const LIVE_STALE = 180;    // seconds: a server's live list older than this is ignored
-const DAYS_SHOWN = 30;
+const HISTORY_DAYS = 182;  // day-by-day figures sent to the portal: 26 weeks, for the heatmaps and comparisons
 
 const ukDate = (date = new Date()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
@@ -35,10 +35,11 @@ async function readEntry(env, store, key) {
   return value && typeof value === "object" ? value : null;
 }
 
-function summarise(record, since) {
+function summarise(record, since, until = null) {
   const out = { game: 0, duty: 0, shifts: 0, sessions: 0, daysActive: 0 };
   for (const [day, bucket] of Object.entries(record.days || {})) {
     if (since && day < since) continue;
+    if (until && day > until) continue;
     out.game += bucket.g || 0;
     out.duty += bucket.d || 0;
     out.shifts += bucket.sh || 0;
@@ -57,24 +58,32 @@ async function buildActivity(env) {
   const records = (await Promise.all(shownIds.map(id => readEntry(env, store, `u_${id}`).catch(() => null))))
     .filter(record => record?.userId);
 
-  const days = daysBack(DAYS_SHOWN);
-  const since7 = days[days.length - 7];
-  const since30 = days[0];
-  const daily = Object.fromEntries(days.map(day => [day, { game: 0, duty: 0, people: 0 }]));
-  const hours = new Array(24).fill(0);
+  const days = daysBack(HISTORY_DAYS);
+  // ago(0) is today. The last 7 days are ago(6) to ago(0); the 7 before that are ago(13) to ago(7).
+  const ago = count => days[days.length - 1 - count];
+  const daily = Object.fromEntries(days.map(day => [day, { game: 0, duty: 0, shifts: 0, sessions: 0, people: 0, h: {} }]));
+  let trackingSince = null;
 
   const people = records.map(record => {
+    const history = {};
     for (const [day, bucket] of Object.entries(record.days || {})) {
-      if (daily[day]) {
-        daily[day].game += bucket.g || 0;
-        daily[day].duty += bucket.d || 0;
-        if ((bucket.g || 0) > 0) daily[day].people++;
+      if (!bucket || typeof bucket !== "object") continue;
+      if (!trackingSince || day < trackingSince) trackingSince = day;
+      const team = daily[day];
+      if (!team) continue;
+      const entry = { g: Math.round(bucket.g || 0), d: Math.round(bucket.d || 0), sh: bucket.sh || 0, s: bucket.s || 0, h: {} };
+      for (const [hour, secs] of Object.entries(bucket.h || {})) {
+        if (!/^\d+$/.test(hour) || Number(hour) > 23) continue;
+        const key = Number(hour);
+        entry.h[key] = Math.round(secs || 0);
+        team.h[key] = (team.h[key] || 0) + entry.h[key];
       }
-      if (day >= since30) {
-        for (const [hour, secs] of Object.entries(bucket.h || {})) {
-          if (/^\d+$/.test(hour) && Number(hour) < 24) hours[Number(hour)] += secs;
-        }
-      }
+      team.game += entry.g;
+      team.duty += entry.d;
+      team.shifts += entry.sh;
+      team.sessions += entry.s;
+      if (entry.g > 0) team.people++;
+      history[day] = entry;
     }
     const all = summarise(record, null);
     return {
@@ -85,8 +94,13 @@ async function buildActivity(env) {
       firstSeen: record.firstSeen || null,
       lastSeen: record.lastSeen || null,
       avatarUrl: avatarUrl(record.userId),
-      week: summarise(record, since7),
-      month: summarise(record, since30),
+      days: history,
+      week: summarise(record, ago(6)),
+      prevWeek: summarise(record, ago(13), ago(7)),
+      month: summarise(record, ago(29)),
+      prevMonth: summarise(record, ago(59), ago(30)),
+      quarter: summarise(record, ago(89)),
+      prevQuarter: summarise(record, ago(179), ago(90)),
       all: {
         ...all,
         game: Math.max(all.game, record.total?.game || 0),
@@ -122,10 +136,16 @@ async function buildActivity(env) {
     truncated: ids.length > shownIds.length,
     people: people.sort((a, b) => b.week.game - a.week.game || b.rank - a.rank),
     live: [...inGame.values()].sort((a, b) => Number(b.duty) - Number(a.duty) || b.rank - a.rank),
-    daily: Object.entries(daily).map(([day, totals]) => ({ day, ...totals })),
-    hours
+    trackingSince,
+    daily: Object.entries(daily).map(([day, totals]) => ({ day, ...totals }))
   };
 }
+
+/** Day-by-day history of other people is for management only. Everyone gets their own, and the team totals. */
+const forViewer = (body, gate) => gate.canManage || !body.people ? body : {
+  ...body,
+  people: body.people.map(({ days, ...person }) => person.userId === gate.actor.id ? { ...person, days } : person)
+};
 
 export const onRequestGet = wrap(async ({ request, env }) => {
   const gate = await guard(request, env);
@@ -136,10 +156,10 @@ export const onRequestGet = wrap(async ({ request, env }) => {
 
   const fresh = new URL(request.url).searchParams.get("fresh") === "1";
   const cache = caches.default;
-  const cacheKey = new Request(new URL("/__cache/staff-activity", request.url).toString());
+  const cacheKey = new Request(new URL("/__cache/staff-activity-v2", request.url).toString());
   if (!fresh) {
     const hit = await cache.match(cacheKey);
-    if (hit) return json(await hit.json());
+    if (hit) return json(forViewer(await hit.json(), gate));
   }
 
   let body;
@@ -152,5 +172,5 @@ export const onRequestGet = wrap(async ({ request, env }) => {
   await cache.put(cacheKey, new Response(JSON.stringify(body), {
     headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${CACHE_SECONDS}` }
   }));
-  return json(body);
+  return json(forViewer(body, gate));
 });

@@ -87,7 +87,12 @@ Apply `migrations/0007_rota_leave_documents.sql` (it also adds the staff documen
 | Leave requests | All staff | Ask for leave; management approves or denies. Approved leave sets the status to Leave of absence for those days and back afterwards |
 | Settings | All staff | Edit your own display name, timezone, Discord and bio. Management also sets the portal settings below |
 | Game bans | Moderation rank+ | Ban or unban players through Roblox's ban system, see who is banned and the ban history |
-| Reports | Management | Six-month trends, staff by department and rank, warnings, shift hosts, leave, and the weekly activity target |
+| Statistics | Management | Game activity for 7, 30, 90 or 182 days, for everyone or one department: heatmaps, trends against the period before, departments, and who went up or down |
+| Reports | Management | Makes PDF reports (full, activity, conduct, roster, or one person) for any dates, each recorded in the audit log. Below that: six-month trends, staff by department and rank, warnings, shift hosts, leave, and the weekly activity target |
+
+Reports are built in the browser by `js/portal-pdf.js`; nothing is uploaded or stored. Day-by-day activity goes
+back 26 weeks at most. Only management can see other people's day-by-day activity; staff see their own and the
+team totals.
 
 Portal settings (management): days out of game before someone shows as Inactive, the weekly hours target,
 the minimum rank to edit the rota and to use game bans (both default to 180), whether staff can sign up to

@@ -41,10 +41,11 @@
     leave: ["You", "Leave requests"],
     settings: ["You", "Settings"],
     moderation: ["Moderation", "Game bans"],
+    statistics: ["Management", "Statistics"],
     reports: ["Management", "Reports"],
     audit: ["Management", "Audit log"]
   };
-  const MANAGEMENT_VIEWS = new Set(["audit", "reports"]);
+  const MANAGEMENT_VIEWS = new Set(["audit", "reports", "statistics"]);
   const MANAGEMENT_RANK = 180;
 
   const state = {
@@ -204,6 +205,7 @@
     if (name === "leave") loadLeave();
     if (name === "settings") renderSettings();
     if (name === "moderation") loadModeration();
+    if (name === "statistics") loadStatistics();
     if (name === "reports") loadReports();
   }
 
@@ -237,9 +239,10 @@
     renderUser();
     $("#portal-content").hidden = false;
     state.settingsReady = loadSettings();
+    state.directoryReady = loadDirectory();
     showView();
 
-    await Promise.all([loadDirectory(), loadApplications(), state.settingsReady]);
+    await Promise.all([state.directoryReady, loadApplications(), state.settingsReady]);
     if (currentView() === "settings") renderSettings();
     renderOverview();
     loadLeaveCount();
@@ -404,7 +407,7 @@
   // Any [data-open] button elsewhere in the page (feeds, audit log, department leads) opens that member.
   document.addEventListener("click", event => {
     const opener = event.target.closest("[data-open]");
-    if (opener && !opener.closest("#directory-body")) openMember(opener.dataset.open);
+    if (opener && !opener.closest("#directory-body")) openMember(opener.dataset.open, { tab: opener.dataset.openTab });
   });
 
   function renderSyncStatus() {
@@ -599,6 +602,7 @@
     const body = $("#drawer-body");
     if (state.drawerTab === "notes") body.innerHTML = renderNotesTab(data);
     else if (state.drawerTab === "actions") body.innerHTML = renderActionsTab(data);
+    else if (state.drawerTab === "activity") body.innerHTML = renderPersonActivity(profile.roblox_user_id);
     else body.innerHTML = renderProfileTab(data);
     body.scrollTop = 0;
     if (state.drawerTab === "actions") syncActionFields();
@@ -1308,7 +1312,11 @@
           ${profile.bio ? `<p style="white-space:pre-wrap;margin:1rem 0 0">${esc(profile.bio)}</p>` : ""}
         </article>`
         : `<article class="portal-panel"><h2>Not in the directory yet</h2><p class="portal-muted">You have portal access, but management has not added you to the staff directory. A Roblox group sync will add you automatically.</p></article>`;
+      state.ownRecord = data;
       target.innerHTML = `${header}
+        <article class="portal-panel"><div class="portal-panel-heading"><h2>Your activity</h2><a href="#activity">Team activity</a></div>
+          <div id="record-activity">${renderPersonActivity(data.userId, { own: Boolean(profile) })}</div>
+        </article>
         <article class="portal-panel"><div class="portal-panel-heading"><h2>Your HR history</h2><span class="portal-muted">Promotions, training, leave and conduct</span></div>
           ${renderTimeline(data.actions, { allowRevoke: false })}
         </article>
@@ -1319,18 +1327,34 @@
   }
 
   /* Activity: read from the game's Roblox data stores by /api/staff/activity */
-  const PERIOD_LABELS = { week: "last 7 days", month: "last 30 days", all: "all time" };
+  const { hm, change, addDays, daysBetween, weekHeatmap, calendarHeatmap, peopleHeatmap, trendChart, columnsFor, analyse, teamGrid } = window.PortalStats;
+  const PERIOD_LABELS = { week: "last 7 days", month: "last 30 days", quarter: "last 90 days", all: "all time" };
+  const PERIOD_DAYS = { week: 7, month: 30, quarter: 90 };
+  const PREVIOUS_PERIOD = { week: "prevWeek", month: "prevMonth", quarter: "prevQuarter" };
   state.activity = null;
   state.activityPeriod = "week";
 
-  const hm = seconds => {
-    const minutes = Math.round((seconds || 0) / 60);
-    const hoursPart = Math.floor(minutes / 60);
-    return hoursPart ? `${hoursPart}h ${String(minutes % 60).padStart(2, "0")}m` : `${minutes}m`;
-  };
   const fromUnix = seconds => seconds ? new Date(seconds * 1000).toISOString() : "";
 
-  async function loadActivity({ fresh = false } = {}) {
+  /** The last day of data and the first, going back this many days. */
+  const rangeOf = days => { const to = state.activity.daily.at(-1).day; return { from: addDays(to, 1 - days), to }; };
+  /** Whether the game was already recording this many days before today, so a comparison is fair. */
+  const recordedFor = days => Boolean(state.activity.trackingSince) && state.activity.trackingSince <= addDays(state.activity.daily.at(-1).day, 1 - days);
+  const deltaLine = (now, before) => {
+    const { tone, text } = change(now, before);
+    return `<small class="delta delta-${tone}">${esc(text)}</small>`;
+  };
+  const CHART_KEY = '<span class="chart-key"><span><i class="key-duty"></i>On duty</span> <span><i class="key-game"></i>In game, off duty</span></span>';
+
+  /** One request at a time: pages that open while activity is loading wait for the same one. */
+  function loadActivity({ fresh = false } = {}) {
+    if (state.activityRequest && !fresh) return state.activityRequest;
+    const request = fetchActivity(fresh).finally(() => { if (state.activityRequest === request) state.activityRequest = null; });
+    state.activityRequest = request;
+    return request;
+  }
+
+  async function fetchActivity(fresh) {
     const label = $("#activity-status-label");
     if (!state.activity) $("#activity-content").innerHTML = '<article class="portal-panel"><p class="portal-muted">Loading activity from the game…</p></article>';
     label.textContent = "Loading…";
@@ -1342,6 +1366,10 @@
     }
     renderActivity();
     renderDirectory();
+    if (currentView() === "statistics") renderStatistics();
+    const own = $("#record-activity");
+    if (own && state.ownRecord) own.innerHTML = renderPersonActivity(state.ownRecord.userId, { own: Boolean(state.ownRecord.profile) });
+    if (drawer.open && state.drawerTab === "activity" && state.member) renderDrawer();
   }
 
   function activitySetup(message) {
@@ -1390,19 +1418,16 @@
         ${player.duty ? '<span class="pill pill-active">On duty</span>' : player.team ? '<span class="pill pill-loa">Staff team</span>' : '<span class="pill pill-inactive">In game</span>'}
       </li>`).join("") : '<li class="portal-muted">No staff in game right now.</li>';
 
-    const maxDay = Math.max(1, ...data.daily.map(day => day.game));
-    const chart = data.daily.map(day => {
-      const date = new Date(`${day.day}T12:00:00`);
-      const title = `${dateFormat.format(date)}: ${hm(day.game)} in game, ${hm(day.duty)} on duty, ${day.people} staff`;
-      return `<div class="day-col" title="${esc(title)}">
-        <div class="day-bar" style="height:${(day.game / maxDay) * 100}%"><span style="height:${day.game ? (day.duty / day.game) * 100 : 0}%"></span></div>
-        <small>${date.getDay() === 1 ? esc(date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) : ""}</small>
-      </div>`;
-    }).join("");
+    const { from, to } = period === "all" ? { from: data.daily[0].day, to: data.daily.at(-1).day } : rangeOf(PERIOD_DAYS[period]);
+    const shownLabel = period === "all" ? "last 26 weeks" : PERIOD_LABELS[period];
+    const columns = columnsFor(Object.fromEntries(data.daily.map(day => [day.day, day])), from, to);
+    const peopleByDay = PERIOD_DAYS[period] <= 30 ? Object.fromEntries(data.daily.map(day => [day.day, day.people])) : null;
 
-    const maxHour = Math.max(1, ...data.hours);
-    const hourChart = data.hours.map((secs, hour) => `<div class="hour-col" title="${hour}:00 – ${hm(secs)} in the last 30 days">
-      <div class="day-bar" style="height:${(secs / maxHour) * 100}%"></div><small>${hour % 3 === 0 ? hour : ""}</small></div>`).join("");
+    const previousKey = PREVIOUS_PERIOD[period];
+    const comparable = previousKey && recordedFor(PERIOD_DAYS[period] * 2);
+    const before = comparable ? people.reduce((sum, person) => ({
+      game: sum.game + person[previousKey].game, duty: sum.duty + person[previousKey].duty
+    }), { game: 0, duty: 0 }) : null;
 
     const rows = people.length ? people.map((person, index) => {
       const stats = person[period];
@@ -1426,19 +1451,23 @@
       <div class="portal-stats">
         <article class="portal-stat"><span>Staff in game now</span><strong>${data.live.length}</strong><small>${data.live.filter(player => player.duty).length} on duty</small></article>
         <article class="portal-stat"><span>Active staff</span><strong>${active.length}</strong><small>of ${people.length} tracked, ${PERIOD_LABELS[period]}</small></article>
-        <article class="portal-stat"><span>Time in game</span><strong>${hm(totals.game)}</strong><small>${active.length ? `${hm(totals.game / active.length)} per active member` : " "}</small></article>
-        <article class="portal-stat"><span>Time on duty</span><strong>${hm(totals.duty)}</strong><small>${totals.shifts} shifts · ${totals.game ? Math.round((totals.duty / totals.game) * 100) : 0}% of time in game</small></article>
+        <article class="portal-stat"><span>Time in game</span><strong>${hm(totals.game)}</strong><small>${active.length ? `${hm(totals.game / active.length)} per active member` : "&nbsp;"}</small>${before ? deltaLine(totals.game, before.game) : ""}</article>
+        <article class="portal-stat"><span>Time on duty</span><strong>${hm(totals.duty)}</strong><small>${totals.shifts} shifts · ${totals.game ? Math.round((totals.duty / totals.game) * 100) : 0}% of time in game</small>${before ? deltaLine(totals.duty, before.duty) : ""}</article>
       </div>
       <div class="portal-columns">
         <article class="portal-panel">
-          <div class="portal-panel-heading"><h2>Last 30 days</h2><span class="chart-key"><i class="key-game"></i>In game <i class="key-duty"></i>On duty</span></div>
-          <div class="day-chart">${chart}</div>
+          <div class="portal-panel-heading"><h2>Time in game, ${esc(shownLabel)}</h2>${CHART_KEY}</div>
+          ${trendChart(columns, { people: peopleByDay })}
         </article>
         <article class="portal-panel">
           <div class="portal-panel-heading"><h2>In game now</h2><span class="portal-muted">Live from game servers</span></div>
           <ul class="live-list">${live}</ul>
         </article>
       </div>
+      <article class="portal-panel">
+        <div class="portal-panel-heading"><h2>Busiest times</h2><span class="portal-muted">UK time, ${esc(shownLabel)}</span></div>
+        ${weekHeatmap(teamGrid(data.daily, from, to), { weeks: daysBetween(data.trackingSince > from ? data.trackingSince : from, to) / 7 })}
+      </article>
       <article class="portal-panel portal-panel-flush">
         <div class="portal-panel-heading portal-panel-pad"><h2>Leaderboard</h2><span class="portal-muted">${esc(PERIOD_LABELS[period])}</span></div>
         <div class="portal-table-wrap"><table class="portal-table">
@@ -1446,18 +1475,12 @@
           <tbody>${rows}</tbody>
         </table></div>
       </article>
-      <div class="portal-columns">
-        <article class="portal-panel">
-          <div class="portal-panel-heading"><h2>Busiest hours</h2><span class="portal-muted">UK time, last 30 days</span></div>
-          <div class="day-chart hour-chart">${hourChart}</div>
-        </article>
-        <article class="portal-panel">
+      <article class="portal-panel">
           <div class="portal-panel-heading"><h2>Not seen for ${inactiveDays()}+ days</h2><span class="portal-muted">${quiet.length} staff</span></div>
           <ul class="live-list">${quiet.length ? quiet.map(person => `<li>
             <button type="button" class="member-open member-cell" data-open="${esc(person.userId)}">${avatar({ roblox_user_id: person.userId, avatar_url: person.avatarUrl })}<span><strong>${esc(person.name)}</strong><small>${esc(person.role)}</small></span></button>
             <span class="portal-muted">${person.lastSeen ? esc(timeAgo(fromUnix(person.lastSeen))) : "never"}</span></li>`).join("") : '<li class="portal-muted">Everyone has been in game recently.</li>'}</ul>
-        </article>
-      </div>`;
+      </article>`;
   }
 
   $("#activity-periods").addEventListener("click", event => {
@@ -1468,6 +1491,353 @@
   });
 
   $("#activity-refresh").addEventListener("click", event => withBusy(event.currentTarget, () => loadActivity({ fresh: true })));
+
+  /** One person's heatmaps and figures: the drawer's Activity tab and "My record". */
+  function renderPersonActivity(userId, { own = false } = {}) {
+    const data = state.activity;
+    if (!data) return '<p class="portal-muted">Loading activity from the game…</p>';
+    if (!data.configured || data.ok === false) return `<p class="portal-muted">${esc(data.error || "Activity tracking is not connected yet.")}</p>`;
+    const person = data.people.find(item => item.userId === String(userId));
+    if (!person?.days) return '<p class="portal-muted">The game has not recorded any activity for this person.</p>';
+
+    const to = data.daily.at(-1).day;
+    const from = data.daily[0].day;
+    const { people: [totals], grid } = analyse([person], from, to);
+    const { byDay, duty, game, sessions, shifts, daysActive } = totals;
+    const tile = (label, value, note, delta = "") => `<article class="portal-stat"><span>${label}</span><strong>${value}</strong><small>${note}</small>${delta}</article>`;
+    return `<div class="person-activity">
+      <div class="portal-stats">
+        ${tile("Last 7 days", hm(person.week.game), `${hm(person.week.duty)} on duty`, recordedFor(14) ? deltaLine(person.week.game, person.prevWeek.game) : "")}
+        ${tile("Last 30 days", hm(person.month.game), `${hm(person.month.duty)} on duty`, recordedFor(60) ? deltaLine(person.month.game, person.prevMonth.game) : "")}
+        ${tile("All time", hm(person.all.game), `${person.all.shifts} shift${person.all.shifts === 1 ? "" : "s"} done`)}
+      </div>
+      <h3>Last 26 weeks</h3>
+      ${calendarHeatmap(byDay, from, to)}
+      <h3>Usual times</h3>
+      ${weekHeatmap(grid, { caption: "Time in game by weekday and hour, last 26 weeks, UK time" })}
+      <p class="portal-muted" style="margin-top:1rem">${daysActive ? `${hm(game / daysActive)} on an average active day · ` : ""}${sessions} visit${sessions === 1 ? "" : "s"} · ${shifts} shift${shifts === 1 ? "" : "s"} · ${game ? Math.round(duty / game * 100) : 0}% of time on duty</p>
+      ${own ? '<button class="btn ghost" type="button" data-own-report>Download my report (PDF)</button>'
+        : state.canManage ? `<button class="btn ghost" type="button" data-person-report="${esc(person.userId)}">Download report (PDF)</button>` : ""}
+    </div>`;
+  }
+
+  /* ------------------------------------------------------------------
+     Statistics (management)
+     ------------------------------------------------------------------ */
+  state.statsDays = 30;
+  state.statsDepartment = "";
+  const NO_DEPARTMENT = "__none";
+
+  async function loadStatistics() {
+    await Promise.all([state.directoryReady, state.settingsReady, state.loaded.has("activity") ? null : loadActivity()]);
+    renderStatistics();
+  }
+
+  const memberOf = userId => state.members.find(member => String(member.roblox_user_id) === String(userId));
+
+  function trackedPeople(departmentId = "") {
+    return state.activity.people
+      .filter(person => !departmentId || (memberOf(person.userId)?.department_id || NO_DEPARTMENT) === departmentId)
+      .map(person => {
+        const member = memberOf(person.userId);
+        return member ? { ...person, name: memberName(member), username: person.name } : person;
+      });
+  }
+
+  /** Figures for a period, and for the period before it when the game was already recording then. */
+  function periodStats(people, from, to) {
+    const length = daysBetween(from, to);
+    const previousFrom = addDays(from, -length);
+    const { trackingSince, daily } = state.activity;
+    const comparable = trackingSince && trackingSince <= previousFrom && daily[0].day <= previousFrom;
+    return {
+      stats: analyse(people, from, to),
+      previous: comparable ? analyse(people, previousFrom, addDays(from, -1)) : undefined
+    };
+  }
+
+  function departmentStats(people) {
+    const groups = new Map();
+    for (const person of people) {
+      const member = memberOf(person.userId);
+      const key = member?.department_id || NO_DEPARTMENT;
+      if (!groups.has(key)) groups.set(key, { name: member?.department_name || "No department", color: member?.department_color || "#8a7d66", members: 0, active: 0, game: 0, duty: 0, shifts: 0 });
+      const group = groups.get(key);
+      group.members++;
+      if (person.game > 0) group.active++;
+      group.game += person.game;
+      group.duty += person.duty;
+      group.shifts += person.shifts;
+    }
+    return [...groups.values()].sort((a, b) => b.game - a.game);
+  }
+
+  function renderStatistics() {
+    const target = $("#statistics-content");
+    const data = state.activity;
+    $$("#stats-periods [data-days]").forEach(button =>
+      button.setAttribute("aria-selected", String(Number(button.dataset.days) === state.statsDays)));
+    const select = $("#stats-department");
+    select.innerHTML = departmentOptions(state.statsDepartment, { blank: "All departments" })
+      + `<option value="${NO_DEPARTMENT}" ${state.statsDepartment === NO_DEPARTMENT ? "selected" : ""}>No department</option>`;
+    $("#stats-pdf").disabled = !data?.ok || !data.configured;
+    if (!data) return;
+    if (!data.configured || data.ok === false) { target.innerHTML = activitySetup(data.error); return; }
+
+    const { from, to } = rangeOf(state.statsDays);
+    const { stats, previous } = periodStats(trackedPeople(state.statsDepartment), from, to);
+    const began = data.trackingSince && data.trackingSince > from ? data.trackingSince : from;
+    const weeks = daysBetween(began, to) / 7;
+    const tile = (label, value, note, delta = "") => `<article class="portal-stat"><span>${label}</span><strong>${value}</strong><small>${note}</small>${delta}</article>`;
+    const delta = key => previous ? deltaLine(stats[key], previous[key]) : "";
+    const average = stats.active ? stats.game / stats.active : 0;
+
+    const notes = [];
+    if (began > from) notes.push(`The game's day-by-day records start on ${formatDate(began)}, so this covers ${daysBetween(began, to)} days.`);
+    if (data.truncated) notes.push(`Only ${data.people.length} of ${data.tracked} tracked people can be loaded at once.`);
+
+    const nameCell = person => `<button type="button" class="link-button" data-open="${esc(person.userId)}" data-open-tab="activity">${esc(person.name)}</button>`;
+    const seen = stats.people.filter(person => person.game > 0);
+    const missing = stats.people.length - seen.length;
+
+    let movers = '<p class="portal-muted">There is no earlier period recorded to compare with yet.</p>';
+    if (previous) {
+      const earlier = new Map(previous.people.map(person => [person.userId, person.game]));
+      const changes = stats.people.map(person => ({ person, diff: person.game - (earlier.get(person.userId) || 0) })).filter(row => Math.abs(row.diff) >= 60);
+      const list = (rows, empty) => rows.length ? `<ul class="mover-list">${rows.slice(0, 6).map(({ person, diff }) => `<li>${personButton(person.userId, person.name, person.role)}
+          <span><strong class="${diff > 0 ? "delta-up" : "delta-down"}">${diff > 0 ? "+" : "−"}${hm(Math.abs(diff))}</strong><small>${hm(person.game)} now</small></span></li>`).join("")}</ul>`
+        : `<p class="portal-muted">${empty}</p>`;
+      movers = `<div class="portal-columns">
+        <div><h3>Playing more</h3>${list(changes.filter(row => row.diff > 0).sort((a, b) => b.diff - a.diff), "Nobody is up on the period before.")}</div>
+        <div><h3>Playing less</h3>${list(changes.filter(row => row.diff < 0).sort((a, b) => a.diff - b.diff), "Nobody is down on the period before.")}</div>
+      </div>`;
+    }
+
+    const departments = departmentStats(stats.people);
+    target.innerHTML = `
+      ${notes.length ? `<p class="portal-muted stats-note">${esc(notes.join(" "))}</p>` : ""}
+      <div class="portal-stats portal-stats-6">
+        ${tile("Time in game", hm(stats.game), `${hm(stats.game / weeks)} a week`, delta("game"))}
+        ${tile("Time on duty", hm(stats.duty), `${stats.game ? Math.round(stats.duty / stats.game * 100) : 0}% of time in game`, delta("duty"))}
+        ${tile("Active staff", stats.active, `of ${stats.people.length} tracked`, delta("active"))}
+        ${tile("Average per active member", hm(average), `${hm(average / weeks)} a week`)}
+        ${tile("Shifts done", stats.shifts, `${(stats.shifts / weeks).toFixed(1)} a week`, delta("shifts"))}
+        ${tile("Average visit", hm(stats.sessions ? stats.game / stats.sessions : 0), `${stats.sessions} visits to the game`)}
+      </div>
+      <article class="portal-panel">
+        <div class="portal-panel-heading"><h2>Time in game, ${stats.columns[0].day === stats.columns[0].end ? "day by day" : "week by week"}</h2>${CHART_KEY}</div>
+        ${trendChart(stats.columns)}
+      </article>
+      <article class="portal-panel">
+        <div class="portal-panel-heading"><h2>Busiest times</h2><span class="portal-muted">UK time</span></div>
+        ${weekHeatmap(stats.grid, { weeks })}
+      </article>
+      <article class="portal-panel">
+        <div class="portal-panel-heading"><h2>Who was in game</h2>${missing ? `<span class="portal-muted">${missing} not in game at all</span>` : ""}</div>
+        ${seen.length ? peopleHeatmap(seen, stats.columns, nameCell) : '<p class="portal-muted">Nobody has been in game in this period.</p>'}
+      </article>
+      ${state.statsDepartment ? "" : `<article class="portal-panel portal-panel-flush">
+        <div class="portal-panel-heading portal-panel-pad"><h2>Departments</h2></div>
+        <div class="portal-table-wrap"><table class="portal-table">
+          <thead><tr><th scope="col">Department</th><th scope="col">Tracked staff</th><th scope="col">Active</th><th scope="col">Shifts</th><th scope="col">In game</th><th scope="col">On duty</th><th scope="col">Average each</th></tr></thead>
+          <tbody>${departments.map(row => `<tr><td>${deptTag(row.name, row.color)}</td><td>${row.members}</td><td>${row.active}</td><td>${row.shifts}</td><td><strong>${hm(row.game)}</strong></td><td>${hm(row.duty)}</td><td>${hm(row.game / row.members)}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </article>`}
+      <article class="portal-panel">
+        <div class="portal-panel-heading"><h2>Biggest changes</h2><span class="portal-muted">Against the ${state.statsDays === 182 ? "26 weeks" : `${state.statsDays} days`} before</span></div>
+        ${movers}
+      </article>`;
+  }
+
+  $("#stats-periods").addEventListener("click", event => {
+    const button = event.target.closest("[data-days]");
+    if (!button) return;
+    state.statsDays = Number(button.dataset.days);
+    renderStatistics();
+  });
+  $("#stats-department").addEventListener("change", event => {
+    state.statsDepartment = event.target.value;
+    renderStatistics();
+  });
+  $("#stats-pdf").addEventListener("click", event => withBusy(event.currentTarget, async () => {
+    const { from, to } = rangeOf(state.statsDays);
+    saveReport(await makeReport({ type: "activity", from, to, departmentId: state.statsDepartment }));
+  }));
+
+  /* ------------------------------------------------------------------
+     PDF reports
+     ------------------------------------------------------------------ */
+  const reportMember = member => ({
+    userId: String(member.roblox_user_id), name: memberName(member), username: member.roblox_username, role: member.group_role,
+    position: member.position, department: member.department_name, status: member.status, joined: member.joined_at
+  });
+
+  /** Activity for a report. Activity that cannot be read leaves a note in the PDF instead of stopping it. */
+  function reportActivity(people, from, to) {
+    const { activity } = state;
+    if (!activity?.ok || !activity.configured) return { activityError: activity?.error || "Game activity is not connected." };
+    const { stats, previous } = periodStats(people(), from, to);
+    const trackingSince = activity.trackingSince > activity.daily[0].day ? activity.trackingSince : activity.daily[0].day;
+    return { stats, previous, trackingSince, recordedDays: daysBetween(trackingSince > from ? trackingSince : from, to) };
+  }
+
+  const reportBase = () => ({
+    madeBy: state.me.user.name || state.me.user.username,
+    statuses: STATUS_LABELS,
+    noteLabels: NOTE_CATEGORIES,
+    labels: Object.fromEntries(Object.entries(ACTION_TYPES).map(([type, { label }]) => [type, label]))
+  });
+
+  async function makeReport({ type, from, to, userId = "", departmentId = "", details = false }) {
+    const lastDay = window.PortalStats.today();
+    const records = await api("/api/staff/reports", { method: "POST", body: { type, from, to, userId, details } });
+    await Promise.all([state.directoryReady, state.settingsReady, state.loaded.has("activity") ? null : loadActivity()]);
+    // Game activity stops at today, whatever end date was chosen for leave and shifts.
+    const activity = from > lastDay ? { activityError: "This period has not started yet." }
+      : reportActivity(() => userId ? state.activity.people.filter(person => person.userId === userId) : trackedPeople(departmentId), from, to < lastDay ? to : lastDay);
+    const department = departmentId === NO_DEPARTMENT ? "No department" : state.departments.find(item => item.id === departmentId)?.name;
+    return window.PortalPdf.create({
+      ...reportBase(), ...activity, type, from, to, details, records,
+      scope: department || "",
+      goal: state.settings?.weeklyHoursTarget || 0,
+      member: userId ? reportMember(memberOf(userId)) : null,
+      departments: activity.stats && !departmentId ? departmentStats(activity.stats.people) : [],
+      roster: state.members.filter(member => member.status !== "terminated")
+        .sort((a, b) => (b.group_rank || 0) - (a.group_rank || 0) || memberName(a).localeCompare(memberName(b))).map(reportMember)
+    });
+  }
+
+  /** Anyone's report on themselves, from what they can already see on "My record". */
+  async function makeOwnReport() {
+    const to = window.PortalStats.today();
+    const from = addDays(to, -89);
+    const { profile, actions, userId } = state.ownRecord;
+    const day = action => String(action.effective_at || action.created_at).slice(0, 10);
+    return window.PortalPdf.create({
+      ...reportBase(), ...reportActivity(() => state.activity.people.filter(person => person.userId === String(userId)), from, to),
+      type: "person", from, to, details: true, member: reportMember(profile),
+      records: {
+        actions: actions.filter(action => day(action) >= from && day(action) <= to && !["rejected", "pending_approval"].includes(action.status))
+          .map(action => ({ userId, type: action.action_type, status: action.status, day: day(action), createdBy: action.created_by_name, details: action.details }))
+      }
+    });
+  }
+
+  function saveReport({ blob, filename }) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    toast(`Downloaded ${filename}`);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  document.addEventListener("click", event => {
+    const own = event.target.closest("[data-own-report]");
+    if (own) { withBusy(own, async () => saveReport(await makeOwnReport())); return; }
+    const person = event.target.closest("[data-person-report]");
+    if (person) withBusy(person, async () => {
+      const to = window.PortalStats.today();
+      saveReport(await makeReport({ type: "person", from: addDays(to, -89), to, userId: person.dataset.personReport }));
+    });
+  });
+
+  const REPORT_CHOICES = [
+    ["full", "Full staff report", "Everything: activity, HR actions, leave, rota and roster"],
+    ["activity", "Activity", "Time in game, heatmap, departments and every staff member"],
+    ["conduct", "Conduct and HR", "Promotions, warnings, strikes and approved leave"],
+    ["person", "One staff member", "Their activity, HR history, shifts and leave"],
+    ["roster", "Staff roster", "Who is on the team today, by rank"]
+  ];
+
+  function presetRange(preset) {
+    const to = window.PortalStats.today();
+    if (/^\d+$/.test(preset)) return { from: addDays(to, 1 - Number(preset)), to };
+    const monthStart = `${to.slice(0, 7)}-01`;
+    if (preset === "this-month") return { from: monthStart, to };
+    const end = addDays(monthStart, -1);
+    return { from: `${end.slice(0, 7)}-01`, to: end };
+  }
+
+  /** Drawn once, so choices are kept when the figures below it are loaded again. */
+  async function renderReportMaker() {
+    const target = $("#report-maker");
+    if (target.children.length) return;
+    await state.directoryReady;
+    if (target.children.length) return;
+    const { from, to } = presetRange("30");
+    const people = [...state.members].sort((a, b) => memberName(a).localeCompare(memberName(b)));
+    target.innerHTML = `<article class="portal-panel">
+      <div class="portal-panel-heading"><h2>Make a PDF report</h2></div>
+      <form id="report-form">
+        <fieldset class="report-types"><legend>What should it cover?</legend>
+          ${REPORT_CHOICES.map(([value, name, about], index) => `<label><input type="radio" name="type" value="${value}" ${index ? "" : "checked"}><strong>${name}</strong><small>${about}</small></label>`).join("")}
+        </fieldset>
+        <div class="report-fields">
+          <label data-for="person" hidden>Staff member<select name="userId">${people.map(member => `<option value="${esc(member.roblox_user_id)}">${esc(memberName(member))}${memberName(member) === member.roblox_username ? "" : ` (@${esc(member.roblox_username)})`}</option>`).join("")}</select></label>
+          <label data-for="dates">Period<select name="preset">
+            <option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option>
+            <option value="this-month">This month</option><option value="last-month">Last month</option><option value="custom">Choose dates</option>
+          </select></label>
+          <label data-for="dates">From<input type="date" name="from" value="${from}" required></label>
+          <label data-for="dates">To<input type="date" name="to" value="${to}" required></label>
+        </div>
+        <label class="report-check" data-for="details"><input type="checkbox" name="details"><span>Include the written reasons for HR actions, and management notes when the report is about one person</span></label>
+        <p class="portal-form-error" hidden></p>
+        <div class="report-foot"><button class="btn" type="submit">Make PDF</button><p class="portal-muted" id="report-ready" role="status">Each report is recorded in the audit log.</p></div>
+      </form>
+    </article>`;
+
+    const form = $("#report-form");
+    const sync = () => {
+      const type = form.elements.type.value;
+      $('[data-for="person"]', form).hidden = type !== "person";
+      $$('[data-for="dates"]', form).forEach(field => { field.hidden = type === "roster"; });
+      $('[data-for="details"]', form).hidden = !["full", "conduct", "person"].includes(type);
+    };
+    form.addEventListener("change", event => {
+      const { preset, from: start, to: end } = form.elements;
+      if (event.target === preset && preset.value !== "custom") {
+        const range = presetRange(preset.value);
+        start.value = range.from;
+        end.value = range.to;
+      }
+      if (event.target === start || event.target === end) preset.value = "custom";
+      sync();
+    });
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = $("button[type=submit]", form);
+      const { type, userId, from: start, to: end, details } = form.elements;
+      const roster = type.value === "roster";
+      const lastDay = window.PortalStats.today();
+      formFail(form, "");
+      button.disabled = true;
+      button.textContent = "Making PDF…";
+      try {
+        const report = await makeReport({
+          type: type.value,
+          from: roster ? lastDay : start.value,
+          to: roster ? lastDay : end.value,
+          userId: type.value === "person" ? userId.value : "",
+          details: details.checked && !details.closest("label").hidden
+        });
+        saveReport(report);
+        if (state.reportUrl) URL.revokeObjectURL(state.reportUrl);
+        state.reportUrl = URL.createObjectURL(report.blob);
+        $("#report-ready").innerHTML = `Ready: <a href="${state.reportUrl}" target="_blank" rel="noopener">open ${esc(report.filename)}</a>`;
+      } catch (error) {
+        formFail(form, error.message);
+      } finally {
+        button.disabled = false;
+        button.textContent = "Make PDF";
+      }
+    });
+    sync();
+  }
 
   async function loadAudit() {
     const body = $("#audit-body");
@@ -2154,6 +2524,7 @@
         api("/api/staff/reports"),
         state.loaded.has("activity") ? null : loadActivity()
       ]);
+      renderReportMaker();
       renderReports(data);
     } catch (error) {
       target.innerHTML = `<article class="portal-panel"><p class="portal-muted">${esc(error.message)}</p></article>`;
@@ -2176,7 +2547,7 @@
   function renderReports(data) {
     const roster = Object.entries(data.status).filter(([status]) => status !== "terminated").reduce((sum, [, count]) => sum + count, 0);
     const monthLabel = key => new Date(`${key}-01T12:00:00`).toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
-    const series = [["positive", "Promotions, commendations & training", "var(--greenl)"], ["discipline", "Disciplinary actions", "#8b2e22"], ["notes", "Notes", "var(--brass)"]];
+    const series = [["positive", "Promotions, commendations & training", "#2f7d4f"], ["discipline", "Disciplinary actions", "#a8382a"], ["notes", "Notes", "var(--brass)"]];
     const maxMonth = Math.max(1, ...data.perMonth.flatMap(month => series.map(([key]) => month[key])));
     const chart = data.perMonth.map(month => `<div class="month-col">
         <div class="month-bars">${series.map(([key, label, color]) => `<span style="height:${(month[key] / maxMonth) * 100}%;background:${color}" title="${esc(`${monthLabel(month.month)}: ${month[key]} ${label.toLowerCase()}`)}"></span>`).join("")}</div>
@@ -2219,7 +2590,7 @@
       </div>
       <article class="portal-panel">
         <div class="portal-panel-heading"><h2>Last 6 months</h2>
-          <span class="chart-key">${series.map(([, label, color]) => `<i style="background:${color}"></i>${esc(label)}`).join(" ")}</span></div>
+          <span class="chart-key">${series.map(([, label, color]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`).join(" ")}</span></div>
         <div class="month-chart">${chart}</div>
         <div class="portal-table-wrap"><table class="portal-table report-table">
           <thead><tr><th scope="col">Month</th><th scope="col">Joined</th><th scope="col">Positive</th><th scope="col">Disciplinary</th><th scope="col">Notes</th><th scope="col">Leave approved</th><th scope="col">Game bans</th></tr></thead>
