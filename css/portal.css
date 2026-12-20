@@ -3,6 +3,9 @@
    (greens and white, Lora headings, Source Sans text)
    ========================================================================== */
 
+/* The portal already fills the screen, so its text stays at the normal size */
+html:has(> .portal-body) { font-size: 100%; }
+
 .portal-body {
   background: #f4f7f3;
   font-size: 1rem;
