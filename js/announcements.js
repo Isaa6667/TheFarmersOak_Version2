@@ -46,10 +46,9 @@
       .sort(function (a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
 
     list.textContent = '';
-    if (!items.length) {
-      status.textContent = 'No announcements just yet. Check back soon.';
-      return;
-    }
+    // With nothing to show, the whole section stays hidden.
+    if (!items.length) return;
+    root.hidden = false;
     status.hidden = true;
 
     var fmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -88,7 +87,5 @@
     });
   }
 
-  load(0).then(render).catch(function () {
-    status.textContent = 'Announcements are unavailable right now. Please check our Roblox group.';
-  });
+  load(0).then(render).catch(function () { /* leave the section hidden */ });
 })();

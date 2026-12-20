@@ -1018,7 +1018,7 @@
 
     const unassigned = roster.filter(member => !member.department_id).length;
     if (unassigned) {
-      cards.push(`<article class="dept-card" style="--dept:#c9bea6" data-department="__none">
+      cards.push(`<article class="dept-card" style="--dept:#9aa79b" data-department="__none">
         <h3>Unassigned</h3><p>Staff without a department yet.</p>
         <div class="dept-meta"><span class="portal-muted">Assign from each profile</span><strong>${unassigned} staff</strong></div>
         <div class="dept-actions"><button type="button" class="link-button" data-view-department>View staff</button></div>
@@ -1245,7 +1245,7 @@
       count: roster.filter(member => member.department_id === department.id).length
     }));
     const unassigned = roster.filter(member => !member.department_id).length;
-    if (unassigned) rows.push({ name: "Unassigned", color: "#c9bea6", count: unassigned });
+    if (unassigned) rows.push({ name: "Unassigned", color: "#9aa79b", count: unassigned });
     const max = Math.max(1, ...rows.map(row => row.count));
     bars.innerHTML = rows.length ? rows.map(row => `<div class="portal-bar-row">
       <header><span class="dept-tag" style="--dept:${esc(row.color)}"><i></i>${esc(row.name)}</span><strong>${row.count}</strong></header>
@@ -2207,7 +2207,7 @@
 
     const actionRows = Object.entries(data.actionTypes).sort((a, b) => b[1] - a[1]).map(([type, count]) => ({
       name: actionLabel(type), count,
-      color: { good: "var(--greenl)", bad: "#8b2e22", warn: "var(--brass)" }[ACTION_TYPES[type]?.tone] || "#8a7d66"
+      color: { good: "var(--greenl)", bad: "#8b2e22", warn: "var(--brass)" }[ACTION_TYPES[type]?.tone] || "#626e65"
     }));
 
     $("#reports-content").innerHTML = `
