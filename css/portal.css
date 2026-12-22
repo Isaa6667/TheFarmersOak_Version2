@@ -17,7 +17,7 @@ html:has(> .portal-body) { font-size: 100%; }
 .portal-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 310px minmax(0, 1fr);
+  grid-template-columns: 360px minmax(0, 1fr);
 }
 
 /* ---------- Sidebar ---------- */
@@ -998,7 +998,7 @@ dialog { color: var(--ink); }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1200px) and (min-width: 901px) {
-  .portal-shell { grid-template-columns: 260px minmax(0, 1fr); }
+  .portal-shell { grid-template-columns: 300px minmax(0, 1fr); }
   .portal-sidebar { padding-inline: 1rem; }
   .portal-brand { font-size: 1.15rem; gap: .7rem; }
   .portal-brand img { width: 44px; height: 44px; flex-basis: 44px; }
@@ -1015,7 +1015,7 @@ dialog { color: var(--ink); }
     position: fixed;
     z-index: 40;
     left: 0;
-    width: min(310px, 86vw);
+    width: min(360px, 86vw);
     transform: translateX(-105%);
     transition: transform .2s ease;
   }
