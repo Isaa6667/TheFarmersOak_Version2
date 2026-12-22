@@ -30,6 +30,7 @@
       <a class="portal-nav-item" href="#activity" data-view="activity"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12.500h4l2.500-7 5 13 2.500-6h4"/></svg><span>Activity</span></a>
       <a class="portal-nav-item" href="#rota" data-view="rota"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="15.500" rx="1.500"/><path d="M3.500 10h17M8 2.800V7M16 2.800V7"/></svg><span>Shift rota</span></a>
       <a class="portal-nav-item" href="#documents" data-view="documents"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h8l4.500 4.500v12.500H6zM14 3.500V8h4.500M9 12.500h6.500M9 16h6.500"/></svg><span>Documents</span></a>
+      <a class="portal-nav-item" href="#affiliates" data-view="affiliates" data-affiliates hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><circle cx="16" cy="12" r="4"/><path d="M11.200 12h1.600"/></svg><span>Affiliates</span></a>
 
       <p class="portal-nav-label">Recruitment</p>
       <a class="portal-nav-item" href="#applications" data-view="applications"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13.500 6.500 5h11l2.500 8.500V20H4zM4 13.500h4.500l1.500 2.500h4l1.500-2.500H20"/></svg><span>Applications</span><span class="portal-nav-count" id="nav-pending" hidden></span></a>
@@ -227,6 +228,17 @@
           </div>
         </div>
         <div id="document-list"><article class="portal-panel"><p class="portal-muted">Loading documents&hellip;</p></article></div>
+      </section>
+
+      <!-- Affiliates -->
+      <section class="portal-view" data-view="affiliates">
+        <div class="portal-toolbar">
+          <p class="portal-muted">Manage the groups shown on the public Our Affiliates page.</p>
+          <div class="portal-toolbar-actions">
+            <button class="btn" type="button" id="add-affiliate-button">Add affiliate</button>
+          </div>
+        </div>
+        <div id="affiliate-list"><article class="portal-panel"><p class="portal-muted">Loading affiliates&hellip;</p></article></div>
       </section>
 
       <!-- Leave -->
@@ -495,6 +507,27 @@
     <p class="portal-form-error" role="alert" hidden></p>
     <div class="portal-form-actions">
       <button class="link-button danger" type="button" id="document-delete">Remove</button>
+      <span style="flex:1"></span>
+      <button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Affiliate editor -->
+<dialog id="affiliate-dialog" class="portal-modal" aria-labelledby="affiliate-dialog-title">
+  <form method="dialog" id="affiliate-form" class="portal-form">
+    <h2 id="affiliate-dialog-title">Add affiliate</h2>
+    <input type="hidden" name="id">
+    <label>Name<input name="name" maxlength="100" required></label>
+    <label>Website<input name="url" type="url" maxlength="500" required placeholder="https://example.com"></label>
+    <label>Logo image URL (optional)<input name="imageUrl" type="url" maxlength="500" placeholder="https://example.com/logo.png"></label>
+    <div class="portal-form-grid">
+      <label>Sort order<input name="sortOrder" type="number" min="0" max="9999" value="0"></label>
+    </div>
+    <label>Description<textarea name="description" rows="4" maxlength="500"></textarea></label>
+    <p class="portal-form-error" role="alert" hidden></p>
+    <div class="portal-form-actions">
+      <button class="link-button danger" type="button" id="affiliate-delete">Remove</button>
       <span style="flex:1"></span>
       <button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="submit">Save</button>
     </div>

@@ -38,6 +38,7 @@
     activity: ["People", "Activity"],
     rota: ["Workspace", "Shift rota"],
     documents: ["Workspace", "Documents"],
+    affiliates: ["Workspace", "Affiliates"],
     leave: ["You", "Leave requests"],
     settings: ["You", "Settings"],
     moderation: ["Moderation", "Game bans"],
@@ -175,6 +176,7 @@
     const name = location.hash.replace("#", "");
     if (!VIEWS[name]) return "overview";
     if (MANAGEMENT_VIEWS.has(name) && !state.canManage) return "overview";
+    if (name === "affiliates" && state.affiliatesChecked && !state.canEditAffiliates) return "overview";
     if (name === "moderation" && state.settings && !canModerate()) return "overview";
     return name;
   }
@@ -202,6 +204,7 @@
     if (name === "audit") loadAudit();
     if (name === "rota") loadRota();
     if (name === "documents" && !state.loaded.has("documents")) loadDocuments();
+    if (name === "affiliates" && !state.loaded.has("affiliates")) loadAffiliates();
     if (name === "leave") loadLeave();
     if (name === "settings") renderSettings();
     if (name === "moderation") loadModeration();
@@ -240,9 +243,10 @@
     $("#portal-content").hidden = false;
     state.settingsReady = loadSettings();
     state.directoryReady = loadDirectory();
+    state.affiliatesReady = loadAffiliates();
     showView();
 
-    await Promise.all([state.directoryReady, loadApplications(), state.settingsReady]);
+    await Promise.all([state.directoryReady, loadApplications(), state.settingsReady, state.affiliatesReady]);
     if (currentView() === "settings") renderSettings();
     renderOverview();
     loadLeaveCount();
@@ -2192,6 +2196,99 @@
       await api("/api/staff/rota", { method: "PATCH", body: { id: shiftForm.id.value, removeSignup: button.dataset.removeSignup } });
       button.closest("li").remove();
       loadRota();
+    });
+  });
+
+  /* ------------------------------------------------------------------
+     Affiliates
+     ------------------------------------------------------------------ */
+  state.affiliates = [];
+  state.canEditAffiliates = false;
+  state.affiliatesChecked = false;
+
+  async function loadAffiliates() {
+    try {
+      const data = await api("/api/staff/affiliates");
+      state.affiliates = data.affiliates || [];
+      state.canEditAffiliates = Boolean(data.canEdit);
+      state.affiliatesChecked = true;
+      state.loaded.add("affiliates");
+      $$('[data-affiliates]').forEach(element => { element.hidden = !state.canEditAffiliates; });
+      renderAffiliates();
+      if (location.hash === "#affiliates" && !state.canEditAffiliates) location.hash = "#overview";
+    } catch (error) {
+      state.canEditAffiliates = false;
+      state.affiliatesChecked = true;
+      $$('[data-affiliates]').forEach(element => { element.hidden = true; });
+      $("#affiliate-list").innerHTML = `<article class="portal-panel"><p class="portal-muted">${esc(error.message)}</p></article>`;
+    }
+  }
+
+  function renderAffiliates() {
+    $("#affiliate-list").innerHTML = state.affiliates.length ? `<div class="doc-grid">${state.affiliates.map(item => `<article class="doc-card">
+      ${item.image_url ? `<img src="${esc(item.image_url)}" alt="" style="width:100%;aspect-ratio:16/8;object-fit:cover;border-radius:4px 4px 0 0">` : ""}
+      <div style="padding:1.25rem">
+        <h3><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.name)}</a></h3>
+        ${item.description ? `<p>${esc(item.description)}</p>` : ""}
+        <div class="doc-foot"><a class="btn ghost small" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open website &#8599;</a>
+        ${state.canEditAffiliates ? `<button type="button" class="link-button" data-edit-affiliate="${esc(item.id)}">Edit</button>` : ""}</div>
+      </div>
+    </article>`).join("")}</div>`
+      : '<article class="portal-panel"><p class="portal-muted">No affiliates yet.</p></article>';
+  }
+
+  const affiliateDialog = $("#affiliate-dialog");
+  const affiliateForm = $("#affiliate-form");
+
+  function openAffiliateDialog(item) {
+    affiliateForm.reset();
+    formFail(affiliateForm, "");
+    $("#affiliate-dialog-title").textContent = item ? "Edit affiliate" : "Add affiliate";
+    $("#affiliate-delete").hidden = !item;
+    affiliateForm.id.value = item?.id || "";
+    affiliateForm.name.value = item?.name || "";
+    affiliateForm.url.value = item?.url || "";
+    affiliateForm.imageUrl.value = item?.image_url || "";
+    affiliateForm.sortOrder.value = item?.sort_order ?? 0;
+    affiliateForm.description.value = item?.description || "";
+    affiliateDialog.showModal();
+  }
+
+  $("#add-affiliate-button").addEventListener("click", () => openAffiliateDialog(null));
+  $("#affiliate-list").addEventListener("click", event => {
+    const button = event.target.closest("[data-edit-affiliate]");
+    if (button) openAffiliateDialog(state.affiliates.find(item => item.id === button.dataset.editAffiliate));
+  });
+
+  affiliateForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const id = affiliateForm.id.value;
+    submitForm(affiliateForm, async () => {
+      await api("/api/staff/affiliates", {
+        method: id ? "PATCH" : "POST",
+        body: {
+          id: id || undefined,
+          name: affiliateForm.name.value,
+          url: affiliateForm.url.value,
+          imageUrl: affiliateForm.imageUrl.value,
+          sortOrder: Number(affiliateForm.sortOrder.value) || 0,
+          description: affiliateForm.description.value
+        }
+      });
+      affiliateDialog.close();
+      toast(id ? "Affiliate updated." : "Affiliate added.");
+      await loadAffiliates();
+    });
+  });
+
+  $("#affiliate-delete").addEventListener("click", event => {
+    const id = affiliateForm.id.value;
+    if (!id || !confirm("Remove this affiliate from the public page?")) return;
+    withBusy(event.currentTarget, async () => {
+      await api(`/api/staff/affiliates?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      affiliateDialog.close();
+      toast("Affiliate removed.");
+      await loadAffiliates();
     });
   });
 

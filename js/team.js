@@ -1,6 +1,5 @@
 document.addEventListener("DOMContentLoaded", async () => {
   const team = document.getElementById("team-grid");
-  const status = document.getElementById("team-status");
   if (!team) return;
 
   try {
@@ -23,10 +22,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         </div>
       </article>
     `).join("");
-
-    status.textContent = `${members.length} team members, from our Roblox group.`;
   } catch {
-    status.textContent = "Showing the saved team while the live Roblox roster is unavailable.";
+    // The saved cards in the page remain visible when the live roster is unavailable.
   }
 
   function escapeHTML(value) {
