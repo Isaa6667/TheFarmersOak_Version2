@@ -42,7 +42,7 @@ html:has(> .portal-body) { font-size: 100%; }
   color: var(--cream);
   font-family: var(--serif);
   font-size: 1.4rem;
-  white-space: nowrap;
+  white-space: normal;
   font-weight: 600;
   text-decoration: none;
   line-height: 1.1;
@@ -50,12 +50,13 @@ html:has(> .portal-body) { font-size: 100%; }
 
 .portal-brand:hover { color: #fff; }
 
-.portal-brand span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.portal-brand span { min-width: 0; flex: 1; line-height: 1.12; }
 
 .portal-brand img {
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  object-fit: contain;
 }
 
 .portal-brand small {
@@ -1046,6 +1047,9 @@ dialog { color: var(--ink); }
 }
 
 @media (max-width: 600px) {
+  .affiliate-link-row { grid-template-columns: 1fr; }
+  .affiliate-link-remove { justify-self: start; }
+  .portal-modal { width: calc(100vw - 1.5rem); max-height: calc(100vh - 1.5rem); }
   .portal-stats { grid-template-columns: 1fr 1fr; gap: .7rem; }
   .portal-stat strong { font-size: 1.8rem; }
   .portal-form-grid, .drawer-facts { grid-template-columns: 1fr; }

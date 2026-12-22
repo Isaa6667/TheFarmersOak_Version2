@@ -2275,10 +2275,16 @@
   }
 
   $("#add-affiliate-button").addEventListener("click", () => openAffiliateDialog(null));
-  $("#add-affiliate-link").addEventListener("click", () => addAffiliateLinkRow());
-  $("#affiliate-link-list").addEventListener("click", event => {
-    const button = event.target.closest(".affiliate-link-remove");
-    if (button) button.closest(".affiliate-link-row").remove();
+  $("#affiliate-dialog").addEventListener("click", event => {
+    const addButton = event.target.closest("#add-affiliate-link");
+    if (addButton) {
+      addAffiliateLinkRow();
+      const inputs = $("#affiliate-link-list").querySelectorAll('[name="linkLabel"]');
+      inputs[inputs.length - 1]?.focus();
+      return;
+    }
+    const removeButton = event.target.closest(".affiliate-link-remove");
+    if (removeButton) removeButton.closest(".affiliate-link-row")?.remove();
   });
   $("#affiliate-list").addEventListener("click", event => {
     const button = event.target.closest("[data-edit-affiliate]");
