@@ -14,12 +14,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     grid.innerHTML = affiliates.map(item => {
-      const links = [
+      let customLinks = [];
+      try { customLinks = item.links_json ? JSON.parse(item.links_json) : []; } catch { customLinks = []; }
+      const links = customLinks.length ? customLinks : [
         [item.url, "Website"],
         [item.discord_url, "Discord"],
         [item.roblox_url, "Roblox"],
         [item.tiktok_url, "TikTok"]
-      ].filter(([url]) => url);
+      ].filter(([url]) => url).map(([url, label]) => ({ url, label }));
       return `
         <article class="affiliate-card">
           ${item.banner_url ? `<img class="affiliate-banner" src="${escapeHTML(item.banner_url)}" alt="" loading="lazy">` : ""}
@@ -29,7 +31,7 @@ document.addEventListener("DOMContentLoaded", async () => {
               <h3>${escapeHTML(item.name)}</h3>
             </div>
             ${item.description ? `<div class="affiliate-description">${formatText(item.description)}</div>` : ""}
-            ${links.length ? `<div class="affiliate-links">${links.map(([url, label]) => `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`).join("")}</div>` : ""}
+            ${links.length ? `<div class="affiliate-links">${links.map(link => `<a href="${escapeHTML(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(link.label)}</a>`).join("")}</div>` : ""}
           </div>
         </article>
       `;

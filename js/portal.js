@@ -2240,6 +2240,21 @@
   const affiliateDialog = $("#affiliate-dialog");
   const affiliateForm = $("#affiliate-form");
 
+  function renderAffiliateLinkRows(links) {
+    const list = $("#affiliate-link-list");
+    list.innerHTML = "";
+    (links || []).forEach(link => addAffiliateLinkRow(link.label, link.url));
+  }
+
+  function addAffiliateLinkRow(label = "", url = "") {
+    const row = document.createElement("div");
+    row.className = "affiliate-link-row";
+    row.innerHTML = `<label>Link name<input name="linkLabel" maxlength="40" placeholder="Website, Discord, TikTok..." value="${esc(label)}"></label>
+      <label>Link URL<input name="linkUrl" type="url" maxlength="500" placeholder="https://..." value="${esc(url)}"></label>
+      <button type="button" class="link-button danger affiliate-link-remove" aria-label="Remove link">Remove</button>`;
+    $("#affiliate-link-list").append(row);
+  }
+
   function openAffiliateDialog(item) {
     affiliateForm.reset();
     formFail(affiliateForm, "");
@@ -2253,12 +2268,20 @@
     affiliateForm.discordUrl.value = item?.discord_url || "";
     affiliateForm.robloxUrl.value = item?.roblox_url || "";
     affiliateForm.tiktokUrl.value = item?.tiktok_url || "";
+    let links = [];
+    try { links = item?.links_json ? JSON.parse(item.links_json) : []; } catch { links = []; }
+    renderAffiliateLinkRows(links);
     affiliateForm.sortOrder.value = item?.sort_order ?? 0;
     affiliateForm.description.value = item?.description || "";
     affiliateDialog.showModal();
   }
 
   $("#add-affiliate-button").addEventListener("click", () => openAffiliateDialog(null));
+  $("#add-affiliate-link").addEventListener("click", () => addAffiliateLinkRow());
+  $("#affiliate-link-list").addEventListener("click", event => {
+    const button = event.target.closest(".affiliate-link-remove");
+    if (button) button.closest(".affiliate-link-row").remove();
+  });
   $("#affiliate-list").addEventListener("click", event => {
     const button = event.target.closest("[data-edit-affiliate]");
     if (button) openAffiliateDialog(state.affiliates.find(item => item.id === button.dataset.editAffiliate));
@@ -2279,6 +2302,10 @@
           discordUrl: affiliateForm.discordUrl.value,
           robloxUrl: affiliateForm.robloxUrl.value,
           tiktokUrl: affiliateForm.tiktokUrl.value,
+          links: [...$("#affiliate-link-list").querySelectorAll(".affiliate-link-row")].map(row => ({
+            label: row.querySelector('[name="linkLabel"]').value,
+            url: row.querySelector('[name="linkUrl"]').value
+          })),
           sortOrder: Number(affiliateForm.sortOrder.value) || 0,
           description: affiliateForm.description.value
         }

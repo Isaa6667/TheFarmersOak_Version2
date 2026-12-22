@@ -50,10 +50,12 @@ html:has(> .portal-body) { font-size: 100%; }
 
 .portal-brand:hover { color: #fff; }
 
+.portal-brand span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
 .portal-brand img {
-  width: 54px;
-  height: 54px;
-  flex: 0 0 54px;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
 }
 
 .portal-brand small {
@@ -356,6 +358,10 @@ nav.portal-nav {
 .portal-form h2 { margin-bottom: .3rem; }
 .portal-form > .portal-muted { margin-bottom: 1.1rem; }
 .portal-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+.affiliate-link-list { display: grid; gap: .65rem; margin: .35rem 0 .65rem; }
+.affiliate-link-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; align-items: end; gap: .65rem; }
+.affiliate-link-row label { margin: 0; }
+.affiliate-link-remove { margin-bottom: .18rem; }
 
 .portal-form-actions {
   display: flex;

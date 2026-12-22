@@ -519,17 +519,17 @@
     <h2 id="affiliate-dialog-title">Add affiliate</h2>
     <input type="hidden" name="id">
     <label>Name<input name="name" maxlength="100" required></label>
-    <label>Website<input name="url" type="url" maxlength="500" required placeholder="https://example.com"></label>
+    <label>Main website (optional)<input name="url" type="url" maxlength="500" placeholder="https://example.com"></label>
     <div class="portal-form-grid">
       <label>Logo image URL (optional)<input name="imageUrl" type="url" maxlength="500" placeholder="https://example.com/logo.png"></label>
       <label>Banner image URL (optional)<input name="bannerUrl" type="url" maxlength="500" placeholder="https://example.com/banner.png"></label>
     </div>
-    <div class="portal-form-grid">
-      <label>Discord link (optional)<input name="discordUrl" type="url" maxlength="500" placeholder="https://discord.gg/..."></label>
-      <label>Roblox link (optional)<input name="robloxUrl" type="url" maxlength="500" placeholder="https://www.roblox.com/..."></label>
-      <label>TikTok link (optional)<input name="tiktokUrl" type="url" maxlength="500" placeholder="https://www.tiktok.com/..."></label>
-      <label>Sort order<input name="sortOrder" type="number" min="0" max="9999" value="0"></label>
+    <div>
+      <label>Links</label>
+      <div id="affiliate-link-list" class="affiliate-link-list"></div>
+      <button type="button" class="btn ghost small" id="add-affiliate-link">Add link</button>
     </div>
+    <label>Sort order<input name="sortOrder" type="number" min="0" max="9999" value="0"></label>
     <label>Description<textarea name="description" rows="7" maxlength="2000"></textarea></label>
     <p class="portal-form-error" role="alert" hidden></p>
     <div class="portal-form-actions">
