@@ -2265,12 +2265,10 @@
     affiliateForm.url.value = item?.url || "";
     affiliateForm.imageUrl.value = item?.image_url || "";
     affiliateForm.bannerUrl.value = item?.banner_url || "";
-    affiliateForm.discordUrl.value = item?.discord_url || "";
-    affiliateForm.robloxUrl.value = item?.roblox_url || "";
-    affiliateForm.tiktokUrl.value = item?.tiktok_url || "";
     let links = [];
     try { links = item?.links_json ? JSON.parse(item.links_json) : []; } catch { links = []; }
     renderAffiliateLinkRows(links);
+    if (!item || !links.length) addAffiliateLinkRow();
     affiliateForm.sortOrder.value = item?.sort_order ?? 0;
     affiliateForm.description.value = item?.description || "";
     affiliateDialog.showModal();
@@ -2299,9 +2297,6 @@
           url: affiliateForm.url.value,
           imageUrl: affiliateForm.imageUrl.value,
           bannerUrl: affiliateForm.bannerUrl.value,
-          discordUrl: affiliateForm.discordUrl.value,
-          robloxUrl: affiliateForm.robloxUrl.value,
-          tiktokUrl: affiliateForm.tiktokUrl.value,
           links: [...$("#affiliate-link-list").querySelectorAll(".affiliate-link-row")].map(row => ({
             label: row.querySelector('[name="linkLabel"]').value,
             url: row.querySelector('[name="linkUrl"]').value
