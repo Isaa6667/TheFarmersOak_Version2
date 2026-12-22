@@ -325,6 +325,19 @@ p { margin: 0 0 1em; }
 .member p { margin: 0; }
 .team-username { color: var(--muted); font-size: 1rem; }
 
+/* Affiliates */
+#affiliate-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 20rem)); justify-content: start; }
+.affiliate-card { width: 100%; max-width: 20rem; text-align: left; }
+.affiliate-card .affiliate-banner { aspect-ratio: 16 / 5; object-fit: cover; }
+.affiliate-body { gap: .35rem; }
+.affiliate-heading { display: flex; align-items: center; gap: .8rem; }
+.affiliate-heading h3 { margin: 0; }
+.affiliate-logo { width: 56px !important; height: 56px; flex: 0 0 56px; aspect-ratio: 1 !important; border-radius: 6px; object-fit: cover; }
+.affiliate-description p { margin: 0 0 .75rem; }
+.affiliate-description p:last-child { margin-bottom: 0; }
+.affiliate-links { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem; }
+.affiliate-links a { min-height: 40px; align-items: center; padding: .55rem .8rem; border: 1px solid var(--green); border-radius: 4px; }
+
 /* FAQ */
 .faq { display: grid; gap: .8rem; max-width: 60rem; margin-inline: auto; }
 .faq details { border: 1px solid var(--line); border-radius: 6px; background: #fff; }

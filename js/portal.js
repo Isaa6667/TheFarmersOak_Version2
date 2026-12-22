@@ -2249,6 +2249,10 @@
     affiliateForm.name.value = item?.name || "";
     affiliateForm.url.value = item?.url || "";
     affiliateForm.imageUrl.value = item?.image_url || "";
+    affiliateForm.bannerUrl.value = item?.banner_url || "";
+    affiliateForm.discordUrl.value = item?.discord_url || "";
+    affiliateForm.robloxUrl.value = item?.roblox_url || "";
+    affiliateForm.tiktokUrl.value = item?.tiktok_url || "";
     affiliateForm.sortOrder.value = item?.sort_order ?? 0;
     affiliateForm.description.value = item?.description || "";
     affiliateDialog.showModal();
@@ -2271,6 +2275,10 @@
           name: affiliateForm.name.value,
           url: affiliateForm.url.value,
           imageUrl: affiliateForm.imageUrl.value,
+          bannerUrl: affiliateForm.bannerUrl.value,
+          discordUrl: affiliateForm.discordUrl.value,
+          robloxUrl: affiliateForm.robloxUrl.value,
+          tiktokUrl: affiliateForm.tiktokUrl.value,
           sortOrder: Number(affiliateForm.sortOrder.value) || 0,
           description: affiliateForm.description.value
         }

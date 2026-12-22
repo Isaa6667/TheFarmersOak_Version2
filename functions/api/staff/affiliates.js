@@ -28,8 +28,12 @@ function fields(data) {
   return {
     name,
     url,
-    description: clean(data.description, 500, { multiline: true }) || null,
+    description: clean(data.description, 2000, { multiline: true }) || null,
     imageUrl: cleanUrl(data.imageUrl),
+    bannerUrl: cleanUrl(data.bannerUrl),
+    discordUrl: cleanUrl(data.discordUrl),
+    robloxUrl: cleanUrl(data.robloxUrl),
+    tiktokUrl: cleanUrl(data.tiktokUrl),
     sortOrder: Math.min(Math.max(Math.round(Number(data.sortOrder) || 0), 0), 9999)
   };
 }
@@ -56,8 +60,8 @@ export const onRequestPost = wrap(async ({ request, env }) => {
   }
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    "INSERT INTO affiliates (id, name, url, description, image_url, sort_order, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-  ).bind(id, affiliate.name, affiliate.url, affiliate.description, affiliate.imageUrl || null, affiliate.sortOrder, gate.actor.id, nowIso()).run();
+    "INSERT INTO affiliates (id, name, url, description, image_url, banner_url, discord_url, roblox_url, tiktok_url, sort_order, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(id, affiliate.name, affiliate.url, affiliate.description, affiliate.imageUrl || null, affiliate.bannerUrl || null, affiliate.discordUrl || null, affiliate.robloxUrl || null, affiliate.tiktokUrl || null, affiliate.sortOrder, gate.actor.id, nowIso()).run();
   await audit(env, gate.actor, "affiliate.added", id, `Added affiliate "${affiliate.name}"`);
   return json({ ok: true, id }, 201);
 });
@@ -70,11 +74,11 @@ export const onRequestPatch = wrap(async ({ request, env }) => {
   const id = clean(data?.id, 64);
   const existing = id && await env.DB.prepare("SELECT * FROM affiliates WHERE id = ?").bind(id).first();
   if (!existing) return json({ ok: false, error: "Affiliate not found." }, 404);
-  const affiliate = fields({ name: existing.name, url: existing.url, description: existing.description, imageUrl: existing.image_url, sortOrder: existing.sort_order, ...data });
+  const affiliate = fields({ name: existing.name, url: existing.url, description: existing.description, imageUrl: existing.image_url, bannerUrl: existing.banner_url, discordUrl: existing.discord_url, robloxUrl: existing.roblox_url, tiktokUrl: existing.tiktok_url, sortOrder: existing.sort_order, ...data });
   if (affiliate.error) return json({ ok: false, error: affiliate.error }, 400);
   await env.DB.prepare(
-    "UPDATE affiliates SET name = ?, url = ?, description = ?, image_url = ?, sort_order = ?, updated_at = ? WHERE id = ?"
-  ).bind(affiliate.name, affiliate.url, affiliate.description, affiliate.imageUrl || null, affiliate.sortOrder, nowIso(), id).run();
+    "UPDATE affiliates SET name = ?, url = ?, description = ?, image_url = ?, banner_url = ?, discord_url = ?, roblox_url = ?, tiktok_url = ?, sort_order = ?, updated_at = ? WHERE id = ?"
+  ).bind(affiliate.name, affiliate.url, affiliate.description, affiliate.imageUrl || null, affiliate.bannerUrl || null, affiliate.discordUrl || null, affiliate.robloxUrl || null, affiliate.tiktokUrl || null, affiliate.sortOrder, nowIso(), id).run();
   await audit(env, gate.actor, "affiliate.updated", id, `Edited affiliate "${affiliate.name}"`);
   return json({ ok: true });
 });
