@@ -132,8 +132,8 @@ p { margin: 0 0 1em; }
 }
 
 .topbar a { color: #fff; }
-.topbar-links { display: flex; align-items: center; gap: 1.2rem; }
-.topbar .topbar-staff { color: rgba(255, 255, 255, .55); font-size: .85rem; text-decoration: none; }
+.topbar-links { display: flex; align-items: center; gap: 1rem; }
+.topbar .topbar-staff { padding-left: 1rem; border-left: 1px solid rgba(255, 255, 255, .3); color: rgba(255, 255, 255, .6); font-size: .85rem; text-decoration: none; }
 .topbar .topbar-staff:hover, .topbar .topbar-staff:focus-visible { color: #fff; text-decoration: underline; }
 
 .bar { background: #fff; border-bottom: 1px solid var(--line); }
