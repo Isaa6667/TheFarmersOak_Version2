@@ -329,19 +329,29 @@ p { margin: 0 0 1em; }
 .team-username { color: var(--muted); font-size: 1rem; }
 
 /* Affiliates */
-#affiliate-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 20rem)); justify-content: start; }
-.affiliate-card { width: 100%; max-width: 20rem; text-align: left; }
-.affiliate-card .affiliate-banner { aspect-ratio: 16 / 5; object-fit: cover; }
-.affiliate-body { gap: .35rem; }
-.affiliate-heading { display: flex; align-items: center; gap: .8rem; }
-.affiliate-heading h3 { margin: 0; }
-.affiliate-logo { width: 56px !important; height: 56px; flex: 0 0 56px; aspect-ratio: 1 !important; border-radius: 6px; object-fit: cover; }
-.affiliate-description p { margin: 0 0 .75rem; }
-.affiliate-description p:last-child { margin-bottom: 0; }
-.affiliate-description.is-clamped { max-height: 9.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
-.affiliate-more { align-self: flex-start; padding: .2rem 0; border: 0; background: none; color: var(--green); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
-.affiliate-links { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: auto; padding-top: 1rem; }
-.affiliate-links a { min-height: 40px; align-items: center; padding: .55rem .8rem; border: 1px solid var(--green); border-radius: 4px; }
+.aff-sec { background: var(--cream2); }
+.aff-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: 2rem; max-width: 76rem; margin-inline: auto; }
+.aff-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 10px 30px rgba(30, 45, 34, .08); transition: transform .2s ease, box-shadow .2s ease; }
+.aff-card:hover { transform: translateY(-3px); box-shadow: 0 16px 36px rgba(30, 45, 34, .14); }
+.aff-band { position: relative; height: 6.5rem; background: linear-gradient(135deg, var(--green), var(--oakd)); }
+.aff-band img { width: 100%; height: 100%; object-fit: cover; }
+.aff-main { display: flex; flex: 1; flex-direction: column; padding: 0 1.6rem 1.4rem; }
+.aff-logo { position: relative; z-index: 1; display: grid; place-items: center; width: 5.5rem; height: 5.5rem; margin: -2.75rem 0 .9rem; overflow: hidden; border: 4px solid #fff; border-radius: 14px; background: var(--cream2); box-shadow: 0 4px 14px rgba(30, 45, 34, .18); }
+.aff-logo img { width: 100%; height: 100%; object-fit: cover; }
+.aff-logo span { color: var(--green); font: 700 2.2rem/1 var(--serif); }
+.aff-card h3 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
+.aff-tagline { margin: .3rem 0 0; color: var(--brass); font-size: .95rem; font-weight: 700; letter-spacing: .02em; }
+.aff-desc { margin-top: .9rem; color: var(--muted); font-size: 1rem; line-height: 1.6; }
+.aff-desc p { margin: 0 0 .7rem; }
+.aff-desc p:last-child { margin-bottom: 0; }
+.aff-desc.is-clamped { max-height: 10em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.aff-more { align-self: flex-start; margin-top: .4rem; padding: .25rem 0; border: 0; background: none; color: var(--green); font: 700 .95rem var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.aff-more:hover { color: var(--greenl); }
+.aff-links { display: flex; flex-wrap: wrap; gap: .5rem; padding: 1rem 1.6rem 1.3rem; border-top: 1px solid var(--line); background: #fafcf9; }
+.aff-links a { display: inline-flex; align-items: center; min-height: 40px; padding: .45rem 1rem; border: 1px solid var(--green); border-radius: 999px; color: var(--green); font-size: .95rem; font-weight: 700; text-decoration: none; transition: background .15s ease, color .15s ease; }
+.aff-links a span { margin-left: .3rem; }
+.aff-links a:first-child { background: var(--green); color: #fff; }
+.aff-links a:hover { background: var(--greenl); border-color: var(--greenl); color: #fff; }
 
 /* FAQ */
 .faq { display: grid; gap: .8rem; max-width: 60rem; margin-inline: auto; }
@@ -482,4 +492,5 @@ input[type=checkbox], input[type=radio] { display: inline-block; width: 20px; he
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .flake { animation: none; }
+  .aff-card, .aff-card:hover { transform: none; transition: none; }
 }
