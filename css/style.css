@@ -132,6 +132,9 @@ p { margin: 0 0 1em; }
 }
 
 .topbar a { color: #fff; }
+.topbar-links { display: flex; align-items: center; gap: 1.2rem; }
+.topbar .topbar-staff { color: rgba(255, 255, 255, .55); font-size: .85rem; text-decoration: none; }
+.topbar .topbar-staff:hover, .topbar .topbar-staff:focus-visible { color: #fff; text-decoration: underline; }
 
 .bar { background: #fff; border-bottom: 1px solid var(--line); }
 
@@ -335,7 +338,9 @@ p { margin: 0 0 1em; }
 .affiliate-logo { width: 56px !important; height: 56px; flex: 0 0 56px; aspect-ratio: 1 !important; border-radius: 6px; object-fit: cover; }
 .affiliate-description p { margin: 0 0 .75rem; }
 .affiliate-description p:last-child { margin-bottom: 0; }
-.affiliate-links { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem; }
+.affiliate-description.is-clamped { max-height: 9.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+.affiliate-more { align-self: flex-start; padding: .2rem 0; border: 0; background: none; color: var(--green); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.affiliate-links { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: auto; padding-top: 1rem; }
 .affiliate-links a { min-height: 40px; align-items: center; padding: .55rem .8rem; border: 1px solid var(--green); border-radius: 4px; }
 
 /* FAQ */
@@ -466,7 +471,7 @@ input[type=checkbox], input[type=radio] { display: inline-block; width: 20px; he
 
 @media (max-width: 520px) {
   .topbar .wrap { justify-content: center; font-size: .86rem; }
-  .topbar .wrap > a { display: none; }
+  .topbar .wrap > .topbar-links { display: none; }
   .brand { gap: .5rem; font-size: 1.3rem; }
   .logo { width: 46px; height: 46px; }
   .team { grid-template-columns: 1fr 1fr; gap: 1rem; }

@@ -30,12 +30,23 @@ document.addEventListener("DOMContentLoaded", async () => {
               ${item.image_url ? `<img class="affiliate-logo" src="${escapeHTML(item.image_url)}" alt="${escapeHTML(item.name)} logo" loading="lazy">` : ""}
               <h3>${escapeHTML(item.name)}</h3>
             </div>
-            ${item.description ? `<div class="affiliate-description">${formatText(item.description)}</div>` : ""}
+            ${item.description ? `<div class="affiliate-description is-clamped">${formatText(item.description)}</div><button type="button" class="affiliate-more" hidden aria-expanded="false">Read more</button>` : ""}
             ${links.length ? `<div class="affiliate-links">${links.map(link => `<a href="${escapeHTML(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(link.label)}</a>`).join("")}</div>` : ""}
           </div>
         </article>
       `;
     }).join("");
+
+    grid.querySelectorAll(".affiliate-description").forEach(desc => {
+      const button = desc.nextElementSibling;
+      if (desc.scrollHeight <= desc.clientHeight + 2) { desc.classList.remove("is-clamped"); return; }
+      button.hidden = false;
+      button.addEventListener("click", () => {
+        const open = desc.classList.toggle("is-clamped") === false;
+        button.textContent = open ? "Show less" : "Read more";
+        button.setAttribute("aria-expanded", String(open));
+      });
+    });
   } catch (error) {
     grid.innerHTML = `<p class="note">${escapeHTML(error.message || "Affiliates unavailable")}</p>`;
   }

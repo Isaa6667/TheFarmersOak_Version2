@@ -2225,14 +2225,14 @@
   }
 
   function renderAffiliates() {
-    $("#affiliate-list").innerHTML = state.affiliates.length ? `<div class="doc-grid">${state.affiliates.map(item => `<article class="doc-card">
-      ${item.image_url ? `<img src="${esc(item.image_url)}" alt="" style="width:100%;aspect-ratio:16/8;object-fit:cover;border-radius:4px 4px 0 0">` : ""}
-      <div style="padding:1.25rem">
+    $("#affiliate-list").innerHTML = state.affiliates.length ? `<div class="doc-grid affiliate-admin-grid">${state.affiliates.map(item => `<article class="doc-card affiliate-admin-card">
+      <div class="affiliate-admin-head">
+        ${item.image_url ? `<img class="affiliate-admin-logo" src="${esc(item.image_url)}" alt="">` : ""}
         <h3><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.name)}</a></h3>
-        ${item.description ? `<p>${esc(item.description)}</p>` : ""}
-        <div class="doc-foot"><a class="btn ghost small" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open website &#8599;</a>
-        ${state.canEditAffiliates ? `<button type="button" class="link-button" data-edit-affiliate="${esc(item.id)}">Edit</button>` : ""}</div>
       </div>
+      ${item.description ? `<p class="affiliate-admin-desc">${esc(item.description)}</p>` : ""}
+      <div class="doc-foot"><a class="btn ghost small" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open website &#8599;</a>
+      ${state.canEditAffiliates ? `<button type="button" class="link-button" data-edit-affiliate="${esc(item.id)}">Edit</button>` : ""}</div>
     </article>`).join("")}</div>`
       : '<article class="portal-panel"><p class="portal-muted">No affiliates yet.</p></article>';
   }
