@@ -19,6 +19,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (headerSlot) {
       headerSlot.innerHTML = headerHTML;
+      showSeasonalMessage(headerSlot);
     }
 
     if (footerSlot) {
@@ -84,3 +85,27 @@ document.addEventListener("DOMContentLoaded", async () => {
     console.error("Website components could not load:", error);
   }
 });
+
+/* Christmas message above the top bar, 1 to 26 December (UK time). It switches itself off afterwards,
+   and stays closed for the rest of the season once a visitor closes it. */
+function showSeasonalMessage(slot) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  if (month !== 12 || day > 26) return;
+  const key = `tfo-christmas-${year}`;
+  try { if (localStorage.getItem(key)) return; } catch { /* storage blocked: show it anyway */ }
+
+  const banner = document.createElement("div");
+  banner.className = "season-banner";
+  banner.setAttribute("role", "note");
+  banner.innerHTML = `<div class="wrap">
+      <p><strong>Merry Christmas from everyone at The Farmers Oak!</strong> <span>Thank you for spending the season with us. We hope to see you by the fire soon.</span></p>
+      <button type="button" aria-label="Close the Christmas message">&times;</button>
+    </div>`;
+  banner.querySelector("button").addEventListener("click", () => {
+    banner.remove();
+    try { localStorage.setItem(key, "closed"); } catch { /* fine: it just shows again next visit */ }
+  });
+  slot.prepend(banner);
+}
+
