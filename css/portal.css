@@ -1422,3 +1422,15 @@ dialog { color: var(--ink); }
   .heat-week thead th:nth-child(6n + 5) > span[aria-hidden] { display: none; }
   .heat-people tbody th { min-width: 7.5rem; max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* ---------- Website: bookings, reviews, gallery ---------- */
+.booking-help { flex: 1 1 100%; margin: 0; font-size: .88rem; }
+.booking-item > p, .review-item > p { white-space: pre-wrap; }
+.booking-contact { font-weight: 700; }
+.review-stars { color: var(--brass); letter-spacing: .08em; }
+.photo-admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 1rem; }
+.photo-admin { overflow: hidden; border: 1px solid #d5ded3; border-radius: 6px; background: #fff; box-shadow: 0 1px 4px rgba(30, 45, 34, .08); }
+.photo-admin img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--cream2); }
+.photo-admin label { margin: .7rem .8rem .3rem; }
+.photo-admin input { width: 100%; }
+.photo-admin-actions { display: flex; flex-wrap: wrap; gap: .4rem 1rem; padding: .3rem .8rem .8rem; }

@@ -19,7 +19,7 @@
 <link rel="apple-touch-icon" href="images/logo.png">
 <link rel="preload" href="/fonts/lora.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/style.css?v=20261225a">
+<link rel="stylesheet" href="/css/style.css?v=20261225c">
 
 <script type="application/ld+json">
 {
@@ -77,6 +77,18 @@
     </div>
   </section>
 
+  <section class="sec next-event-sec" id="next-event" aria-labelledby="next-event-title" hidden>
+    <div class="wrap">
+      <div class="next-event">
+        <div>
+          <h2 id="next-event-title">Coming up next</h2>
+          <div data-event></div>
+        </div>
+        <a class="btn" href="events.html">See all events</a>
+      </div>
+    </div>
+  </section>
+
   <section class="sec band" aria-label="What we offer">
     <div class="wrap cards">
       <article>
@@ -125,10 +137,38 @@
 
   <section class="openband" data-snow="50" data-drift="#fff">
     <div class="wrap">
-      <h2>We’re now open</h2>
-      <p>Our doors are open to everyone. Come and find us on Roblox, pull up a chair and settle in.</p>
-      <div class="btnrow">
-        <a class="btn light" href="https://www.roblox.com/communities/972666931" target="_blank" rel="noopener">Visit us on Roblox</a>
+      <div id="live-now">
+        <h2>We’re now open</h2>
+        <p>Our doors are open to everyone. Come and find us on Roblox, pull up a chair and settle in.</p>
+        <p class="live-line" data-live hidden></p>
+        <div class="btnrow">
+          <a class="btn light" data-play href="https://www.roblox.com/games/122905746336727" target="_blank" rel="noopener">Play on Roblox</a>
+          <a class="btn ghost-light" href="https://www.roblox.com/communities/972666931" target="_blank" rel="noopener">Join our group</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="gallery-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="gallery-title">Take a look around</h2>
+        <a href="gallery.html">See the gallery</a>
+      </div>
+      <div class="gallery-grid gallery-strip" id="gallery-strip"></div>
+    </div>
+  </section>
+
+  <section class="sec band" aria-labelledby="reviews-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="reviews-title">What our guests say</h2>
+        <p class="review-summary" id="review-summary"></p>
+      </div>
+      <div class="review-list review-strip" id="review-strip"></div>
+      <div class="btnrow review-actions">
+        <a class="btn" href="reviews.html#write">Leave a review</a>
+        <a class="btn ghost" href="reviews.html">Read all reviews</a>
       </div>
     </div>
   </section>
@@ -157,9 +197,10 @@
 
 <div id="site-footer"></div>
 
-<script src="/js/components.js?v=20261225a"></script>
-<script src="/js/main.js?v=20261225a"></script>
-<script src="/js/announcements.js?v=20261225a"></script>
-<script src="/js/snow.js?v=20261225a"></script>
+<script src="/js/components.js?v=20261225c"></script>
+<script src="/js/main.js?v=20261225c"></script>
+<script src="/js/announcements.js?v=20261225c"></script>
+<script src="/js/site.js?v=20261225c"></script>
+<script src="/js/snow.js?v=20261225c"></script>
 </body>
 </html>

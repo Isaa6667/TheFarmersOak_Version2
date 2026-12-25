@@ -9,8 +9,8 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/lora.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/style.css?v=20261225a">
-<link rel="stylesheet" href="/css/portal.css?v=20261225a">
+<link rel="stylesheet" href="/css/style.css?v=20261225c">
+<link rel="stylesheet" href="/css/portal.css?v=20261225c">
 </head>
 <body class="portal-body">
 <a class="skip" href="#main">Skip to content</a>
@@ -34,6 +34,10 @@
 
       <p class="portal-nav-label">Recruitment</p>
       <a class="portal-nav-item" href="#applications" data-view="applications"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13.500 6.500 5h11l2.500 8.500V20H4zM4 13.500h4.500l1.500 2.500h4l1.500-2.500H20"/></svg><span>Applications</span><span class="portal-nav-count" id="nav-pending" hidden></span></a>
+
+      <p class="portal-nav-label" data-website-label hidden>Website</p>
+      <a class="portal-nav-item" href="#bookings" data-view="bookings" data-bookings hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500h16v11H4zM4 7l8 6 8-6"/></svg><span>Booking requests</span><span class="portal-nav-count" id="nav-bookings" hidden></span></a>
+      <a class="portal-nav-item" href="#website" data-view="website" data-website hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.400 5 5.400.6-4 3.700 1.100 5.300L12 16l-4.900 2.600 1.100-5.300-4-3.700 5.400-.6z"/></svg><span>Reviews &amp; gallery</span><span class="portal-nav-count" id="nav-website" hidden></span></a>
 
       <p class="portal-nav-label">You</p>
       <a class="portal-nav-item" href="#record" data-view="record"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.500"/><circle cx="8.500" cy="11" r="2"/><path d="M5.500 16c.5-1.500 1.600-2.200 3-2.200s2.500.7 3 2.200M14.500 10H18M14.500 13.500H18"/></svg><span>My record</span></a>
@@ -239,6 +243,34 @@
           </div>
         </div>
         <div id="affiliate-list"><article class="portal-panel"><p class="portal-muted">Loading affiliates&hellip;</p></article></div>
+      </section>
+
+      <!-- Booking requests -->
+      <section class="portal-view" data-view="bookings">
+        <div class="portal-toolbar">
+          <div class="portal-tabs" role="tablist" aria-label="Filter booking requests" id="booking-filters">
+            <button type="button" role="tab" aria-selected="true" data-filter="new">New</button>
+            <button type="button" role="tab" aria-selected="false" data-filter="confirmed">Confirmed</button>
+            <button type="button" role="tab" aria-selected="false" data-filter="declined">Declined</button>
+            <button type="button" role="tab" aria-selected="false" data-filter="done">Done</button>
+            <button type="button" role="tab" aria-selected="false" data-filter="all">All</button>
+          </div>
+          <span id="booking-status" class="portal-muted"></span>
+          <p class="portal-muted booking-help">Messages from the website's contact form. Reply to the guest by email, then mark the request here so the team knows it is handled.</p>
+        </div>
+        <div id="booking-list"><article class="portal-panel"><p class="portal-muted">Loading&hellip;</p></article></div>
+      </section>
+
+      <!-- Reviews, gallery and staff of the month -->
+      <section class="portal-view" data-view="website">
+        <div class="portal-toolbar">
+          <div class="portal-tabs" role="tablist" aria-label="Website sections" id="website-tabs">
+            <button type="button" role="tab" aria-selected="true" data-tab="reviews">Guest reviews</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="gallery">Gallery</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="spotlight">Staff of the month</button>
+          </div>
+        </div>
+        <div id="website-content"><article class="portal-panel"><p class="portal-muted">Loading&hellip;</p></article></div>
       </section>
 
       <!-- Leave -->
@@ -542,9 +574,9 @@
 
 <div class="portal-toast" id="portal-toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/portal-stats.js?v=20261225a"></script>
-<script src="/js/portal-pdf.js?v=20261225a"></script>
-<script src="/js/portal.js?v=20261225a"></script>
-<script src="/js/snow.js?v=20261225a"></script>
+<script src="/js/portal-stats.js?v=20261225c"></script>
+<script src="/js/portal-pdf.js?v=20261225c"></script>
+<script src="/js/portal.js?v=20261225c"></script>
+<script src="/js/snow.js?v=20261225c"></script>
 </body>
 </html>

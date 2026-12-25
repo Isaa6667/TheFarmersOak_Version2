@@ -86,21 +86,35 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 });
 
-/* Christmas message above the top bar, 1 to 26 December (UK time). It switches itself off afterwards,
-   and stays closed for the rest of the season once a visitor closes it. */
+/* Seasonal message above the top bar, in UK time: Christmas from 1 to 26 December, then New Year
+   from 27 December to 2 January. It switches itself off afterwards, and stays closed for the rest of
+   that season once a visitor closes it. */
+const SEASONAL_MESSAGES = [
+  { id: "christmas", from: "12-01", to: "12-26", title: "Merry Christmas from everyone at The Farmers Oak!",
+    text: "Thank you for spending the season with us. We hope to see you by the fire soon." },
+  { id: "new-year", from: "12-27", to: "01-02", title: "Happy New Year from everyone at The Farmers Oak!",
+    text: "Thank you for a brilliant year. Here's to plenty more evenings together." }
+];
+
 function showSeasonalMessage(slot) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
-  const [year, month, day] = today.split("-").map(Number);
-  if (month !== 12 || day > 26) return;
-  const key = `tfo-christmas-${year}`;
+  const year = Number(today.slice(0, 4));
+  const monthDay = today.slice(5);
+  const message = SEASONAL_MESSAGES.find(item => item.from <= item.to
+    ? monthDay >= item.from && monthDay <= item.to
+    : monthDay >= item.from || monthDay <= item.to);
+  if (!message) return;
+  // A season that runs into January belongs to the year it started in.
+  const season = message.from > message.to && monthDay <= message.to ? year - 1 : year;
+  const key = `tfo-${message.id}-${season}`;
   try { if (localStorage.getItem(key)) return; } catch { /* storage blocked: show it anyway */ }
 
   const banner = document.createElement("div");
   banner.className = "season-banner";
   banner.setAttribute("role", "note");
   banner.innerHTML = `<div class="wrap">
-      <p><strong>Merry Christmas from everyone at The Farmers Oak!</strong> <span>Thank you for spending the season with us. We hope to see you by the fire soon.</span></p>
-      <button type="button" aria-label="Close the Christmas message">&times;</button>
+      <p><strong>${message.title}</strong> <span>${message.text}</span></p>
+      <button type="button" aria-label="Close this message">&times;</button>
     </div>`;
   banner.querySelector("button").addEventListener("click", () => {
     banner.remove();

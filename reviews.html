@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guest Reviews | The Farmers Oak</title>
+<meta name="description" content="What guests say about The Farmers Oak, and leave a review of your own.">
+<link rel="canonical" href="https://thefarmersoak.co.uk/reviews.html">
+<meta name="theme-color" content="#23422f">
+<meta property="og:title" content="Guest Reviews | The Farmers Oak">
+<meta property="og:description" content="What guests say about The Farmers Oak, and leave a review of your own.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://thefarmersoak.co.uk/reviews.html">
+<meta property="og:image" content="https://thefarmersoak.co.uk/images/logo.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/logo.png">
+<link rel="preload" href="/fonts/lora.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/style.css?v=20261225c">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="site-header"></div>
+<main id="main">
+  <section class="pagehead" data-snow="36" data-drift="#fff">
+    <div class="wrap">
+      <h1>Guest Reviews</h1>
+      <p>What our guests say about their visits.</p>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="wrap review-page">
+      <div>
+        <p class="review-summary" id="review-summary"></p>
+        <div class="review-list" id="review-list"><p class="note" role="status">Loading reviews...</p></div>
+      </div>
+      <div class="formcard" id="write">
+        <h2>Leave a review</h2>
+        <p class="note">Tell us about your visit. Reviews appear once our team has read them.</p>
+        <form id="review-form">
+          <fieldset class="star-input">
+            <legend>Your rating</legend>
+            <input type="radio" name="rating" value="5" id="star5" required><label for="star5" title="5 stars">★<span class="sr">5 stars</span></label>
+            <input type="radio" name="rating" value="4" id="star4"><label for="star4" title="4 stars">★<span class="sr">4 stars</span></label>
+            <input type="radio" name="rating" value="3" id="star3"><label for="star3" title="3 stars">★<span class="sr">3 stars</span></label>
+            <input type="radio" name="rating" value="2" id="star2"><label for="star2" title="2 stars">★<span class="sr">2 stars</span></label>
+            <input type="radio" name="rating" value="1" id="star1"><label for="star1" title="1 star">★<span class="sr">1 star</span></label>
+          </fieldset>
+          <label>Your name<input type="text" name="name" required maxlength="40" autocomplete="nickname"></label>
+          <label>Roblox username (optional)<input type="text" name="robloxUsername" maxlength="20" pattern="@?[A-Za-z0-9_]{3,20}" autocomplete="off"></label>
+          <label>Your review<textarea name="body" rows="5" required minlength="10" maxlength="800" placeholder="What did you enjoy?"></textarea></label>
+          <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+          <button class="btn" type="submit">Send review</button>
+          <p role="status" aria-live="polite" class="form-status"></p>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="site-footer"></div>
+<script src="/js/components.js?v=20261225c"></script>
+<script src="/js/main.js?v=20261225c"></script>
+<script src="/js/site.js?v=20261225c"></script>
+<script src="/js/snow.js?v=20261225c"></script>
+</body>
+</html>

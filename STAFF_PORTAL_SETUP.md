@@ -91,6 +91,16 @@ Apply `migrations/0007_rota_leave_documents.sql` (it also adds the staff documen
 | Statistics | Management | Game activity for 7, 30, 90 or 182 days, for everyone or one department: heatmaps, trends against the period before, departments, and who went up or down |
 | Reports | Management | Makes PDF reports (full, activity, conduct, roster, or one person) for any dates, each recorded in the audit log. Below that: six-month trends, staff by department and rank, warnings, shift hosts, leave, and the weekly activity target |
 
+Website features (no setup needed; the tables are made automatically, or apply `migrations/0011_website_features.sql`):
+
+| Page | Who | What it does |
+| --- | --- | --- |
+| Booking requests | Management | A copy of every message sent from the website's contact form. Mark each one confirmed, declined or done, with a note for the team |
+| Reviews & gallery | Management or Public Relations | Approve, feature or hide guest reviews from reviews.html; upload gallery photos; choose the staff member of the month shown on the Team page |
+
+The home page shows how many guests and staff are in the game now (`/api/live`, counts only), the next event
+from the Google Calendar, a few gallery photos and reviews. Public forms are limited per connection each day.
+
 Reports are built in the browser by `js/portal-pdf.js`; nothing is uploaded or stored. Day-by-day activity goes
 back 26 weeks at most. Only management can see other people's day-by-day activity; staff see their own and the
 team totals.

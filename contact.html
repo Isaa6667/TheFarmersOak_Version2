@@ -21,7 +21,7 @@
 
 <link rel="preload" href="/fonts/lora.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/style.css?v=20261225a">
+<link rel="stylesheet" href="/css/style.css?v=20261225c">
 </head>
 
 <body>
@@ -108,8 +108,8 @@
 
 <div id="site-footer"></div>
 
-<script src="/js/components.js?v=20261225a"></script>
-<script src="/js/main.js?v=20261225a"></script>
+<script src="/js/components.js?v=20261225c"></script>
+<script src="/js/main.js?v=20261225c"></script>
 
 <script>
 (function () {
@@ -136,6 +136,14 @@
 
       var result = await response.json();
 
+      // A copy for the staff portal's booking list. The email above is what matters, so a failure here is ignored.
+      if (response.ok && result.success) {
+        var copy = Object.fromEntries(new FormData(form));
+        fetch('/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          name: copy.name, email: copy.email, phone: copy.phone, topic: copy.topic, message: copy.message, botcheck: copy.botcheck
+        }) }).catch(function () {});
+      }
+
       if (response.ok && result.success) {
         form.reset();
         status.textContent = 'Thank you! Your message has been sent successfully.';
@@ -152,6 +160,6 @@
 })();
 </script>
 
-<script src="/js/snow.js?v=20261225a"></script>
+<script src="/js/snow.js?v=20261225c"></script>
 </body>
 </html>

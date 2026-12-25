@@ -39,6 +39,8 @@
     rota: ["Workspace", "Shift rota"],
     documents: ["Workspace", "Documents"],
     affiliates: ["Workspace", "Affiliates"],
+    bookings: ["Website", "Booking requests"],
+    website: ["Website", "Reviews, gallery and staff of the month"],
     leave: ["You", "Leave requests"],
     settings: ["You", "Settings"],
     moderation: ["Moderation", "Game bans"],
@@ -177,6 +179,9 @@
     if (!VIEWS[name]) return "overview";
     if (MANAGEMENT_VIEWS.has(name) && !state.canManage) return "overview";
     if (name === "affiliates" && state.affiliatesChecked && !state.canEditAffiliates) return "overview";
+    // Until the permissions have loaded these pages show "Loading"; loadWebsite() moves anyone without access.
+    if (name === "website" && state.website && !state.website.can?.website) return "overview";
+    if (name === "bookings" && state.website && !state.website.can?.bookings) return "overview";
     if (name === "moderation" && state.settings && !canModerate()) return "overview";
     return name;
   }
@@ -210,6 +215,7 @@
     if (name === "moderation") loadModeration();
     if (name === "statistics") loadStatistics();
     if (name === "reports") loadReports();
+    if ((name === "website" || name === "bookings") && state.website) loadWebsite();
   }
 
   /* ------------------------------------------------------------------
@@ -244,6 +250,7 @@
     state.settingsReady = loadSettings();
     state.directoryReady = loadDirectory();
     state.affiliatesReady = loadAffiliates();
+    state.websiteReady = loadWebsite();
     showView();
 
     await Promise.all([state.directoryReady, loadApplications(), state.settingsReady, state.affiliatesReady]);
@@ -2197,6 +2204,270 @@
       button.closest("li").remove();
       loadRota();
     });
+  });
+
+  /* ------------------------------------------------------------------
+     Website: booking requests (management), reviews, gallery and staff of the month
+     (management or Public Relations). Served by /api/staff/website.
+     ------------------------------------------------------------------ */
+  state.website = null;
+  state.websiteTab = "reviews";
+  state.bookingFilter = "new";
+  const BOOKING_LABELS = { new: "New", confirmed: "Confirmed", declined: "Declined", done: "Done" };
+  const REVIEW_LABELS = { pending: "Waiting", approved: "On the website", hidden: "Hidden" };
+  const starText = rating => "★".repeat(rating) + "☆".repeat(5 - rating);
+
+  async function loadWebsite() {
+    try {
+      state.website = await api("/api/staff/website");
+    } catch (error) {
+      state.website = { can: {}, error: error.message };
+    }
+    const { can = {} } = state.website;
+    $$("[data-website]").forEach(element => { element.hidden = !can.website; });
+    $$("[data-bookings]").forEach(element => { element.hidden = !can.bookings; });
+    $$("[data-website-label]").forEach(element => { element.hidden = !can.website && !can.bookings; });
+    const waitingReviews = (state.website.reviews || []).filter(review => review.status === "pending").length;
+    const newBookings = (state.website.bookings || []).filter(booking => booking.status === "new").length;
+    setBadge("#nav-website", waitingReviews);
+    setBadge("#nav-bookings", newBookings);
+    if (["website", "bookings"].includes(location.hash.slice(1)) && currentView() !== location.hash.slice(1)) showView();
+    renderWebsite();
+    renderBookings();
+  }
+
+  function setBadge(selector, count) {
+    const badge = $(selector);
+    if (!badge) return;
+    badge.textContent = count;
+    badge.hidden = !count;
+  }
+
+  async function websiteAction(body, message) {
+    await api("/api/staff/website", { method: "POST", body });
+    if (message) toast(message);
+    await loadWebsite();
+  }
+
+  /* ---------- Bookings ---------- */
+  function renderBookings() {
+    const target = $("#booking-list");
+    const data = state.website;
+    if (!target || !data) return;
+    $$("#booking-filters [data-filter]").forEach(button => button.setAttribute("aria-selected", String(button.dataset.filter === state.bookingFilter)));
+    if (data.error) { target.innerHTML = `<article class="portal-panel"><p class="portal-muted">${esc(data.error)}</p></article>`; return; }
+    const list = (data.bookings || []).filter(booking => state.bookingFilter === "all" || booking.status === state.bookingFilter);
+    $("#booking-status").textContent = `${(data.bookings || []).filter(booking => booking.status === "new").length} new`;
+    target.innerHTML = list.length ? list.map(booking => `<article class="leave-item booking-item" data-status="${esc(booking.status)}">
+        <header>
+          <div class="leave-dates"><strong>${esc(booking.name)}</strong><small>${esc(booking.topic || "Enquiry")} · ${esc(formatDateTime(booking.created_at))}</small></div>
+          <span class="pill pill-${booking.status === "confirmed" || booking.status === "done" ? "accepted" : booking.status === "declined" ? "rejected" : "pending"}">${esc(BOOKING_LABELS[booking.status] || booking.status)}</span>
+        </header>
+        <p>${esc(booking.message)}</p>
+        <p class="booking-contact"><a href="mailto:${esc(booking.email)}?subject=${encodeURIComponent(`Your ${booking.topic || "enquiry"} at The Farmers Oak`)}">${esc(booking.email)}</a>${booking.phone ? ` · ${esc(booking.phone)}` : ""}</p>
+        ${booking.handled_by_name ? `<p class="leave-review">${esc(BOOKING_LABELS[booking.status])} by ${esc(booking.handled_by_name)}${booking.updated_at ? `, ${esc(timeAgo(booking.updated_at))}` : ""}${booking.staff_note ? `: ${esc(booking.staff_note)}` : ""}</p>` : ""}
+        <div class="leave-actions">
+          <input type="text" maxlength="500" placeholder="Note for the team (optional)" data-booking-note="${esc(booking.id)}" value="${esc(booking.staff_note || "")}" aria-label="Note for the team">
+          ${["confirmed", "declined", "done"].filter(status => status !== booking.status).map(status =>
+            `<button type="button" class="btn small ${status === "declined" ? "ghost" : ""}" data-booking="${esc(booking.id)}" data-status="${status}">${{ confirmed: "Confirm", declined: "Decline", done: "Mark done" }[status]}</button>`).join("")}
+          <button type="button" class="link-button danger" data-booking-delete="${esc(booking.id)}" data-name="${esc(booking.name)}">Delete</button>
+        </div>
+      </article>`).join("")
+      : `<article class="portal-panel"><p class="portal-muted">${state.bookingFilter === "new" ? "No new booking requests." : "Nothing here."} Messages sent from the website's contact form appear here.</p></article>`;
+  }
+
+  $("#booking-filters").addEventListener("click", event => {
+    const button = event.target.closest("[data-filter]");
+    if (!button) return;
+    state.bookingFilter = button.dataset.filter;
+    renderBookings();
+  });
+
+  $("#booking-list").addEventListener("click", event => {
+    const button = event.target.closest("[data-booking]");
+    if (button) {
+      const note = $(`[data-booking-note="${CSS.escape(button.dataset.booking)}"]`)?.value || "";
+      withBusy(button, () => websiteAction({ kind: "booking", id: button.dataset.booking, status: button.dataset.status, note }, "Booking updated."));
+      return;
+    }
+    const remove = event.target.closest("[data-booking-delete]");
+    if (remove && confirm(`Delete the request from ${remove.dataset.name}? This cannot be undone.`)) {
+      withBusy(remove, () => websiteAction({ kind: "booking", action: "delete", id: remove.dataset.bookingDelete }, "Request deleted."));
+    }
+  });
+
+  /* ---------- Website: reviews, gallery, staff of the month ---------- */
+  function renderWebsite() {
+    const target = $("#website-content");
+    const data = state.website;
+    if (!target || !data) return;
+    $$("#website-tabs [data-tab]").forEach(button => button.setAttribute("aria-selected", String(button.dataset.tab === state.websiteTab)));
+    if (data.error) { target.innerHTML = `<article class="portal-panel"><p class="portal-muted">${esc(data.error)}</p></article>`; return; }
+    if (state.websiteTab === "gallery") target.innerHTML = renderGalleryAdmin(data.photos || []);
+    else if (state.websiteTab === "spotlight") target.innerHTML = renderSpotlightAdmin(data.spotlight);
+    else target.innerHTML = renderReviewAdmin(data.reviews || []);
+  }
+
+  function renderReviewAdmin(reviews) {
+    if (!reviews.length) return '<article class="portal-panel"><p class="portal-muted">No reviews yet. Guests leave them on the website\'s <a href="/reviews.html" target="_blank" rel="noopener">Reviews page</a>.</p></article>';
+    return reviews.map(review => `<article class="leave-item review-item" data-status="${review.status === "approved" ? "approved" : review.status === "hidden" ? "cancelled" : "pending"}">
+        <header>
+          <div class="leave-dates"><strong>${esc(review.name)}${review.roblox_username ? ` <span class="portal-muted">@${esc(review.roblox_username)}</span>` : ""}</strong>
+            <small><span class="review-stars" aria-label="${review.rating} out of 5 stars">${starText(review.rating)}</span> · ${esc(formatDateTime(review.created_at))}</small></div>
+          <span class="pill pill-${review.status === "approved" ? "accepted" : review.status === "hidden" ? "rejected" : "pending"}">${esc(REVIEW_LABELS[review.status])}${review.featured ? " · featured" : ""}</span>
+        </header>
+        <p>${esc(review.body)}</p>
+        ${review.reviewed_by ? `<p class="leave-review">Checked by ${esc(review.reviewed_by)}</p>` : ""}
+        <div class="leave-actions">
+          ${review.status !== "approved" || review.featured ? `<button type="button" class="btn small" data-review="${esc(review.id)}" data-status="approved">Show on website</button>` : ""}
+          ${review.status !== "approved" || !review.featured ? `<button type="button" class="btn small ghost" data-review="${esc(review.id)}" data-status="approved" data-featured="1">Show and feature first</button>` : ""}
+          ${review.status !== "hidden" ? `<button type="button" class="btn small ghost" data-review="${esc(review.id)}" data-status="hidden">Hide</button>` : ""}
+          <button type="button" class="link-button danger" data-review-delete="${esc(review.id)}" data-name="${esc(review.name)}">Delete</button>
+        </div>
+      </article>`).join("");
+  }
+
+  function renderGalleryAdmin(photos) {
+    return `<article class="portal-panel">
+        <div class="portal-panel-heading"><h2>Add a photo</h2><a href="/gallery.html" target="_blank" rel="noopener">View the gallery ↗</a></div>
+        <form id="photo-form" class="portal-form">
+          <div class="portal-form-grid">
+            <label>Photo (JPEG, PNG or WebP)<input type="file" name="file" accept="image/jpeg,image/png,image/webp" required></label>
+            <label>Caption (optional)<input type="text" name="caption" maxlength="120" placeholder="e.g. Quiz night in the lounge"></label>
+          </div>
+          <p class="portal-muted" style="font-size:.85rem">Large photos are made smaller before upload. New photos go first. Until you add any, the website shows the pub's own photos.</p>
+          <p class="portal-form-error" hidden></p>
+          <div class="portal-form-actions"><button class="btn" type="submit">Upload photo</button></div>
+        </form>
+      </article>
+      ${photos.length ? `<div class="photo-admin-grid">${photos.map(photo => `<article class="photo-admin">
+          <img src="${esc(photo.url)}" alt="" loading="lazy">
+          <label><span class="sr">Caption</span><input type="text" maxlength="120" value="${esc(photo.caption || "")}" placeholder="No caption" data-caption="${esc(photo.id)}"></label>
+          <div class="photo-admin-actions">
+            <button type="button" class="link-button" data-move="${esc(photo.id)}" data-by="-1" aria-label="Move earlier">← Earlier</button>
+            <button type="button" class="link-button" data-move="${esc(photo.id)}" data-by="1" aria-label="Move later">Later →</button>
+            <button type="button" class="link-button danger" data-photo-delete="${esc(photo.id)}">Remove</button>
+          </div>
+        </article>`).join("")}</div>` : '<article class="portal-panel"><p class="portal-muted">No photos uploaded yet.</p></article>'}`;
+  }
+
+  function renderSpotlightAdmin(current) {
+    const people = state.members.filter(member => member.status !== "terminated" && Number(member.group_rank || 0) > 0)
+      .sort((a, b) => memberName(a).localeCompare(memberName(b)));
+    // A suggestion from the game: most time on duty in the last 30 days.
+    const top = state.activity?.ok ? [...state.activity.people].sort((a, b) => b.month.duty - a.month.duty)[0] : null;
+    const suggested = top && top.month.duty > 0 ? state.members.find(member => String(member.roblox_user_id) === top.userId) : null;
+    const month = new Date().toISOString().slice(0, 7);
+    return `${current ? `<article class="portal-panel spotlight-current">
+          <div class="portal-panel-heading"><h2>On the Team page now</h2><a href="/team.html" target="_blank" rel="noopener">View ↗</a></div>
+          <div class="member-cell">${avatar({ roblox_user_id: current.userId })}<span><strong>${esc(current.name)}</strong><small>${esc(current.role || "")} · ${esc(new Date(`${current.month}-15`).toLocaleDateString("en-GB", { month: "long", year: "numeric" }))} · chosen by ${esc(current.setBy || "")}</small></span></div>
+          ${current.reason ? `<p style="margin:.8rem 0 0">${esc(current.reason)}</p>` : ""}
+          <p style="margin:1rem 0 0"><button type="button" class="link-button danger" data-spotlight-clear>Take it off the Team page</button></p>
+        </article>` : ""}
+      <article class="portal-panel">
+        <div class="portal-panel-heading"><h2>${current ? "Choose someone new" : "Choose the staff member of the month"}</h2></div>
+        ${suggested ? `<p class="portal-muted" style="margin-bottom:1rem">Suggestion: <strong>${esc(memberName(suggested))}</strong> spent the most time on duty in the last 30 days (${hm(top.month.duty)}).</p>` : ""}
+        <form id="spotlight-form" class="portal-form">
+          <div class="portal-form-grid">
+            <label>Staff member<select name="userId" required><option value="">Choose…</option>${people.map(member => `<option value="${esc(member.roblox_user_id)}" ${suggested && member === suggested ? "selected" : ""}>${esc(memberName(member))} (${esc(member.group_role || "Staff")})</option>`).join("")}</select></label>
+            <label>Month<input type="month" name="month" value="${month}" required></label>
+          </div>
+          <label>Why they were chosen (shown on the Team page)<textarea name="reason" rows="3" maxlength="400" placeholder="e.g. Hosted six shifts and helped train two new bartenders."></textarea></label>
+          <p class="portal-form-error" hidden></p>
+          <div class="portal-form-actions"><button class="btn" type="submit">Show on the Team page</button></div>
+        </form>
+      </article>`;
+  }
+
+  /** Shrinks a photo to at most 1600 pixels wide and turns it into a JPEG the database can hold. */
+  async function preparePhoto(file) {
+    const bitmap = await createImageBitmap(file);
+    for (const [size, quality] of [[1600, .85], [1280, .8], [1000, .75]]) {
+      const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const image = canvas.toDataURL("image/jpeg", quality);
+      if (image.length * .75 < 850000) return { image, width: canvas.width, height: canvas.height };
+    }
+    throw new Error("That photo is too large, even after making it smaller.");
+  }
+
+  $("#website-tabs").addEventListener("click", event => {
+    const button = event.target.closest("[data-tab]");
+    if (!button) return;
+    state.websiteTab = button.dataset.tab;
+    renderWebsite();
+  });
+
+  $("#website-content").addEventListener("click", event => {
+    const review = event.target.closest("[data-review]");
+    if (review) {
+      withBusy(review, () => websiteAction({ kind: "review", id: review.dataset.review, status: review.dataset.status, featured: Boolean(review.dataset.featured) },
+        review.dataset.status === "hidden" ? "Review hidden." : "Review is on the website."));
+      return;
+    }
+    const removeReview = event.target.closest("[data-review-delete]");
+    if (removeReview && confirm(`Delete the review from ${removeReview.dataset.name}?`)) {
+      withBusy(removeReview, () => websiteAction({ kind: "review", action: "delete", id: removeReview.dataset.reviewDelete }, "Review deleted."));
+      return;
+    }
+    const removePhoto = event.target.closest("[data-photo-delete]");
+    if (removePhoto && confirm("Remove this photo from the gallery?")) {
+      withBusy(removePhoto, () => websiteAction({ kind: "photo", action: "delete", id: removePhoto.dataset.photoDelete }, "Photo removed."));
+      return;
+    }
+    const move = event.target.closest("[data-move]");
+    if (move) {
+      const photos = state.website.photos;
+      const at = photos.findIndex(photo => photo.id === move.dataset.move);
+      const to = at + Number(move.dataset.by);
+      if (to < 0 || to >= photos.length) return;
+      [photos[at], photos[to]] = [photos[to], photos[at]];
+      withBusy(move, async () => {
+        await Promise.all(photos.map((photo, index) => api("/api/staff/website", { method: "POST", body: { kind: "photo", action: "update", id: photo.id, caption: photo.caption || "", sortOrder: index } })));
+        await loadWebsite();
+      });
+      return;
+    }
+    if (event.target.closest("[data-spotlight-clear]") && confirm("Take the staff member of the month off the Team page?")) {
+      withBusy(event.target.closest("[data-spotlight-clear]"), () => websiteAction({ kind: "spotlight", action: "clear" }, "Removed from the Team page."));
+    }
+  });
+
+  $("#website-content").addEventListener("change", event => {
+    const field = event.target.closest("[data-caption]");
+    if (!field) return;
+    const photo = state.website.photos.find(item => item.id === field.dataset.caption);
+    api("/api/staff/website", { method: "POST", body: { kind: "photo", action: "update", id: photo.id, caption: field.value, sortOrder: photo.sort_order } })
+      .then(() => { photo.caption = field.value; toast("Caption saved."); })
+      .catch(error => toast(error.message, true));
+  });
+
+  $("#website-content").addEventListener("submit", async event => {
+    const form = event.target;
+    event.preventDefault();
+    const button = $("button[type=submit]", form);
+    formFail(form, "");
+    button.disabled = true;
+    try {
+      if (form.id === "photo-form") {
+        const file = form.elements.file.files[0];
+        if (!file) throw new Error("Choose a photo.");
+        button.textContent = "Uploading…";
+        const photo = await preparePhoto(file);
+        await websiteAction({ kind: "photo", action: "add", caption: form.elements.caption.value, ...photo }, "Photo added to the gallery.");
+      } else if (form.id === "spotlight-form") {
+        const { userId, month, reason } = form.elements;
+        await websiteAction({ kind: "spotlight", userId: userId.value, month: month.value, reason: reason.value }, "Shown on the Team page.");
+      }
+    } catch (error) {
+      formFail(form, error.message);
+    } finally {
+      button.disabled = false;
+      if (form.id === "photo-form") button.textContent = "Upload photo";
+    }
   });
 
   /* ------------------------------------------------------------------
